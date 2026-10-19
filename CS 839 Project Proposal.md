@@ -21,7 +21,7 @@ Optimizing this is a nontrivial task (more on this below). Given different input
 
 ### **Goal**
 
-The goal of this project is to build a Reinforcement Learning agent that tunes the configuration of hand-written CUDA GEMM kernels for a given matrix shape. This would be achieved by reaching near-optimal throughput in as few kernel measurements (“rounds of tuning”) as possible. 
+The goal of this project is to build a Reinforcement Learning agent, trained with PPO, that tunes the configuration of hand-written CUDA GEMM kernels for a given matrix shape. This would be achieved by reaching near-optimal throughput in as few kernel measurements (“rounds of tuning”) as possible. 
 
 We will test whether adding hardware profile counters (such as Nsight Compute metrics) to the agent’s state results in faster tuning and ability to generalize better to arbitrary input shapes. We will also compare this agent’s performance to other common kernel-tuning methods.
 
@@ -90,19 +90,19 @@ We don’t plan to leverage any previous code.
 * **Current performance**: last measured log throughput in GFLOPs  
 * **Best throughput so far**: best measured log throughput in GFLOPs (and the associated parameters)  
 * **Remaining tuning iterations**: how many measurements the agent has left in the current episode (i.e. how many distinct parameter changes can be made)  
-* **Profiler counters:** from the least measurement \- occupancy, DRAM and shared-memory throughput, shared-memory bank conflicts per request, etc.
+* **Profiler counters:** from the last measurement \- occupancy, DRAM and shared-memory throughput, shared-memory bank conflicts per request, etc.
 
 
-**Three state conditions** will be tested and compared:
+**Two state conditions** will be tested and compared:
 
 1) The state without any profiler counters.  
 2) The state with full runtime Nsight Compute counters.
 
 **Actions:**
 
-- Increase BM, BN, BK, TM, TN, STAGES, or SPLITK by one step (14 possible actions)  
-- Toggle VED or PAD (2 possible actions)  
-- STOP (1 possible action), i.e. when the kernel is optimally tuned.
+- Increase/Decrease: BM, BN, BK, TM, TN, STAGES, or SPLITK by one step (14 possible actions)  
+- Toggle: VEC or PAD (2 possible actions)  
+- STOP: (1 possible action), i.e. when the kernel is optimally tuned.
 
 **Rewards:**
 
@@ -120,6 +120,10 @@ We don’t plan to leverage any previous code.
 
 * The discount term, γ \= 0.99 will be used at each time step, not including time steps that encounter cached measurements. This will slightly bias towards finding improvements in the configuration space early on, and in combination with the lambda value (which penalizes how many measurements the agent takes), this should be effective in finding near-optimal configurations relatively quickly. I’m not exactly sure how altering γ and **$λ$** here would change results, so these may be subject to change.
 
+**Algorithm:**
+
+* We will use PPO, as it seems like this is a relatively standard choice for other similar work. From our understanding, it is advantageous when using action masking (which we will need in order to avoid invalid kernel configurations (exceeding shared memory, thread limits, etc.), and it seems to remain stable across random seeds. This could be subject to change if we later down the line find that another algorithm would better suit our goals.
+
 ### **AI Usage**
 
-Claude Opus 5.5 was used to help generate ideas and refinements to this project proposal. Everything in this report was hand written, but some of the ideas and improvements were adapted from Claude’s guidance. Particularly, Cluade was helpful in choosing starting values for the parameters, formulating the kernel design space, and making feasible design choices that align with the goals and scope of this project (i.e. researching which kernel tuning methods are most commonly used, reasonable percentages for success criteria, etc.).  
+Claude Opus 5.5 was used to help generate ideas and refinements to this project proposal. Everything in this report was hand written, but some of the ideas and improvements were adapted from Claude’s guidance. Particularly, Claude was helpful in choosing starting values for the parameters, formulating the kernel design space, and making feasible design choices that align with the goals and scope of this project (i.e. researching which kernel tuning methods are most commonly used, reasonable percentages for success criteria, etc.).  
