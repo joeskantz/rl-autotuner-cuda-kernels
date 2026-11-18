@@ -1,0 +1,122 @@
+// Correctness and speed check for SGEMM kernels against cuBLAS
+// Build: nvcc -O3 -arch=sm_120 -lineinfo bench/test_sgemm.cu -o build/test_sgemm -lcublas
+
+#include <cstdio>
+#include <vector>
+
+#include <cublas_v2.h>
+
+#include "common.cuh"
+#include "../kernels/sgemm_naive.cuh"
+
+// Like CUDA_CHECK, but for cuBLAS calls (they return cublasStatus_t)
+#define CUBLAS_CHECK(call)                                                \
+    do {                                                                  \
+        cublasStatus_t st_ = (call);                                      \
+        if (st_ != CUBLAS_STATUS_SUCCESS) {                               \
+            std::fprintf(stderr, "cuBLAS error %d at %s:%d\n",            \
+                         (int)st_, __FILE__, __LINE__);                   \
+            std::exit(EXIT_FAILURE);                                      \
+        }                                                                 \
+    } while (0)
+
+constexpr double TOLERANCE = 1e-3; // max relative error to count as PASS
+
+struct Shape { int M, N, K; };
+
+// Reference: row-major C = A*B is column-major C^T = B^T * A^T,
+// so swap the operands and swap M with N.
+void launch_cublas(cublasHandle_t handle, int M, int N, int K,
+                   const float* A, const float* B, float* C) {
+    const float one = 1.0f, zero = 0.0f;
+    CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                             N, M, K, &one, B, N, A, K, &zero, C, N));
+}
+
+void launch_naive(int M, int N, int K, const float* A, const float* B, float* C) {
+    dim3 block(32, 8);
+    dim3 grid((N + block.x - 1) / block.x, (M + block.y - 1) / block.y);
+    sgemm_naive<<<grid, block>>>(M, N, K, A, B, C);
+}
+
+// Runs every kernel on one shape. Returns the number of kernels that failed.
+int test_shape(cublasHandle_t handle, Shape s) {
+    const int M = s.M, N = s.N, K = s.K;
+    const size_t sizeA = (size_t)M * K, sizeB = (size_t)K * N, sizeC = (size_t)M * N;
+
+    // Host inputs and outputs
+    std::vector<float> hA(sizeA), hB(sizeB), hC(sizeC), hRef(sizeC);
+    fill_random(hA, 1);
+    fill_random(hB, 2);
+
+    // Device buffers
+    float *dA, *dB, *dC, *dRef;
+    CUDA_CHECK(cudaMalloc(&dA, sizeA * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dB, sizeB * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dC, sizeC * sizeof(float)));
+    CUDA_CHECK(cudaMalloc(&dRef, sizeC * sizeof(float)));
+    CUDA_CHECK(cudaMemcpy(dA, hA.data(), sizeA * sizeof(float), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(dB, hB.data(), sizeB * sizeof(float), cudaMemcpyHostToDevice));
+
+    // cuBLAS: compute the reference answer, then time it
+    launch_cublas(handle, M, N, K, dA, dB, dRef);
+    CUDA_CHECK(cudaDeviceSynchronize());
+    CUDA_CHECK(cudaMemcpy(hRef.data(), dRef, sizeC * sizeof(float), cudaMemcpyDeviceToHost));
+    const float cublas_ms = time_ms([&] { launch_cublas(handle, M, N, K, dA, dB, dRef); });
+
+    std::printf("\nshape %d x %d x %d\n", M, N, K);
+    std::printf("  %-18s %12s %10s %10s %9s\n", "kernel", "max_rel_err", "ms", "GFLOPS", "%cuBLAS");
+
+    int failures = 0;
+
+    // Check one kernel's output against the reference, then time it.
+    auto run = [&](const char* name, auto launch) {
+        fill_nan_device(dC, sizeC);
+        launch();
+        CUDA_CHECK_LAUNCH();
+        CUDA_CHECK(cudaDeviceSynchronize());
+        CUDA_CHECK(cudaMemcpy(hC.data(), dC, sizeC * sizeof(float), cudaMemcpyDeviceToHost));
+
+        const double err = max_rel_error(hC.data(), hRef.data(), sizeC);
+        const bool pass = err < TOLERANCE;
+        if (!pass) ++failures;
+
+        const float ms = time_ms(launch);
+        std::printf("  %-18s %12.2e %10.4f %10.1f %8.1f%%  %s\n", name, err, ms,
+                    gflops(M, N, K, ms), 100.0 * cublas_ms / ms, pass ? "PASS" : "FAIL");
+    };
+
+    // ---- Kernels under test: add one line per kernel/config ----
+    run("naive", [&] { launch_naive(M, N, K, dA, dB, dC); });
+
+    std::printf("  %-18s %12s %10.4f %10.1f %8.1f%%\n", "cuBLAS", "(reference)",
+                cublas_ms, gflops(M, N, K, cublas_ms), 100.0);
+
+    CUDA_CHECK(cudaFree(dA));
+    CUDA_CHECK(cudaFree(dB));
+    CUDA_CHECK(cudaFree(dC));
+    CUDA_CHECK(cudaFree(dRef));
+    return failures;
+}
+
+int main() {
+    cublasHandle_t handle;
+    CUBLAS_CHECK(cublasCreate(&handle));
+    // Default math mode = true FP32 (no TF32), so cuBLAS is a fair reference.
+    CUBLAS_CHECK(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH));
+
+    const std::vector<Shape> shapes = {
+        {127, 257, 129},     // ragged: nothing divides evenly
+        {1, 50257, 768},     // GPT-2 LM head, decode (one token)
+        {512, 768, 3072},    // GPT-2 FFN down projection, prefill
+        {4096, 4096, 4096},  // large square, compute-bound
+    };
+
+    int failures = 0;
+    for (const Shape& s : shapes) failures += test_shape(handle, s);
+
+    CUBLAS_CHECK(cublasDestroy(handle));
+    std::printf("\n%s (%d failure%s)\n", failures ? "SOME TESTS FAILED" : "ALL PASSED",
+                failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}

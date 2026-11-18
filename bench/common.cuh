@@ -47,6 +47,8 @@ inline double max_rel_error(const float* out, const float* ref, size_t n) {
         max_diff = std::fmax(max_diff, std::fabs((double)out[i] - ref[i]));
         max_ref  = std::fmax(max_ref, std::fabs((double)ref[i]));
     }
+    // normalize: raw difference grows with larger matrices (larger
+    // K dimension, in specific)
     return max_ref > 0.0 ? max_diff / max_ref : max_diff;
 }
 
