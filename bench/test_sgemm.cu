@@ -8,6 +8,8 @@
 
 #include "common.cuh"
 #include "../kernels/sgemm_naive.cuh"
+#include "../kernels/sgemm.cuh"
+
 
 // Like CUDA_CHECK, but for cuBLAS calls (they return cublasStatus_t)
 #define CUBLAS_CHECK(call)                                                \
@@ -22,7 +24,8 @@
 
 constexpr double TOLERANCE = 1e-3; // max relative error to count as PASS
 
-struct Shape { int M, N, K; };
+// label: the shape's expected bottleneck, printed with its results
+struct Shape { int M, N, K; const char* label; };
 
 // Reference: row-major C = A*B is column-major C^T = B^T * A^T,
 // so swap the operands and swap M with N.
@@ -37,6 +40,14 @@ void launch_naive(int M, int N, int K, const float* A, const float* B, float* C)
     dim3 block(32, 8);
     dim3 grid((N + block.x - 1) / block.x, (M + block.y - 1) / block.y);
     sgemm_naive<<<grid, block>>>(M, N, K, A, B, C);
+}
+
+// One thread per TM x TN sub-tile; one block per BM x BN tile of C.
+template <int BM, int BN, int BK, int TM, int TN>
+void launch_tiled(int M, int N, int K, const float* A, const float* B, float* C) {
+    constexpr int threads = (BM / TM) * (BN / TN);
+    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
+    sgemm_tiled<BM, BN, BK, TM, TN><<<grid, threads>>>(M, N, K, A, B, C);
 }
 
 // Runs every kernel on one shape. Returns the number of kernels that failed.
@@ -64,8 +75,8 @@ int test_shape(cublasHandle_t handle, Shape s) {
     CUDA_CHECK(cudaMemcpy(hRef.data(), dRef, sizeC * sizeof(float), cudaMemcpyDeviceToHost));
     const float cublas_ms = time_ms([&] { launch_cublas(handle, M, N, K, dA, dB, dRef); });
 
-    std::printf("\nshape %d x %d x %d\n", M, N, K);
-    std::printf("  %-18s %12s %10s %10s %9s\n", "kernel", "max_rel_err", "ms", "GFLOPS", "%cuBLAS");
+    std::printf("\nshape %d x %d x %d (%s)\n", M, N, K, s.label);
+    std::printf("  %-20s %12s %10s %10s %9s\n", "kernel", "max_rel_err", "ms", "GFLOPS", "%cuBLAS");
 
     int failures = 0;
 
@@ -82,14 +93,17 @@ int test_shape(cublasHandle_t handle, Shape s) {
         if (!pass) ++failures;
 
         const float ms = time_ms(launch);
-        std::printf("  %-18s %12.2e %10.4f %10.1f %8.1f%%  %s\n", name, err, ms,
+        std::printf("  %-20s %12.2e %10.4f %10.1f %8.1f%%  %s\n", name, err, ms,
                     gflops(M, N, K, ms), 100.0 * cublas_ms / ms, pass ? "PASS" : "FAIL");
     };
 
     // ---- Kernels under test: add one line per kernel/config ----
     run("naive", [&] { launch_naive(M, N, K, dA, dB, dC); });
+    run("tiled 32x32x32 1x1", [&] { launch_tiled<32, 32, 32, 1, 1>(M, N, K, dA, dB, dC); });
+    run("tiled 64x64x8 4x4", [&] { launch_tiled<64, 64, 8, 4, 4>(M, N, K, dA, dB, dC); });
+    run("tiled 128x128x8 8x8", [&] { launch_tiled<128, 128, 8, 8, 8>(M, N, K, dA, dB, dC); });
 
-    std::printf("  %-18s %12s %10.4f %10.1f %8.1f%%\n", "cuBLAS", "(reference)",
+    std::printf("  %-20s %12s %10.4f %10.1f %8.1f%%\n", "cuBLAS", "(reference)",
                 cublas_ms, gflops(M, N, K, cublas_ms), 100.0);
 
     CUDA_CHECK(cudaFree(dA));
@@ -106,10 +120,14 @@ int main() {
     CUBLAS_CHECK(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH));
 
     const std::vector<Shape> shapes = {
-        {127, 257, 129},     // ragged: nothing divides evenly
-        {1, 50257, 768},     // GPT-2 LM head, decode (one token)
-        {512, 768, 3072},    // GPT-2 FFN down projection, prefill
-        {4096, 4096, 4096},  // large square, compute-bound
+        // ragged: nothing divides evenly
+        {127, 257, 129, "tiny: launch overhead dominates"},
+        // GPT-2 LM head, decode (one token)
+        {1, 50257, 768, "memory bound"},
+        // GPT-2 FFN down projection, prefill
+        {512, 768, 3072, "compute bound"},
+        // large square
+        {4096, 4096, 4096, "compute bound"},
     };
 
     int failures = 0;
