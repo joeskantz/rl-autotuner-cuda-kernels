@@ -46,18 +46,37 @@ profile() {
 
 mkdir -p "$LOGS"
 make -s
+echo "Estimating how long ncu takes to collect ${#METRICS[@]} counters for every config of one shape."
+echo "Profiling $N sgemm_tiled launches per shape (takes a few minutes)..."
+echo
 t0=$(run "$LOGS/no_ncu.log" build/test_sgemm)
 
-printf '%-22s %6s %12s %12s %13s\n' shape passes "ncu startup" "per profile" "est. h/shape"
+printf '%-22s %6s %11s %12s %11s\n' shape passes kernel "per profile" "full table"
+startups=()
 # skip = the shape's position in test_sgemm's shape list x N
 for shape in "72 decode 1x50257x768" "144 prefill 512x768x3072"; do
     read -r skip label <<< "$shape"
     t1=$(profile "$skip" 1)
     tn=$(profile "$skip" "$N")
-    passes=$(grep -oE '[0-9]+ pass' "$LOGS/skip${skip}_n$N.log" | sort -u | cut -d' ' -f1 | paste -sd/ -)
-    awk -v l="$label" -v p="$passes" -v t0="$t0" -v t1="$t1" -v tn="$tn" -v n="$N" -v r="$ROWS" 'BEGIN {
+    log=$LOGS/skip${skip}_n$N.log
+    passes=$(grep -oE '[0-9]+ pass' "$log" | sort -u | cut -d' ' -f1 | paste -sd/ -)
+    # mean kernel duration in ms, as measured by ncu
+    kernel=$(awk '/gpu__time_duration.sum/ { v = $3; gsub(",", "", v)
+        s += v * ($2 == "ms" ? 1 : $2 == "us" ? 1e-3 : 1e-6); n++ } END { print s / n }' "$log")
+    startups+=("$(awk "BEGIN { printf \"%.1f\", $t1 - $t0 }")")
+    awk -v l="$label" -v p="$passes" -v k="$kernel" -v t1="$t1" -v tn="$tn" -v n="$N" -v r="$ROWS" 'BEGIN {
         per = (tn - t1) / (n - 1)
-        printf "%-22s %6s %10.1f s %10.3f s %13.1f\n", l, p, t1 - t0, per, per * r / 3600
+        printf "%-22s %6s %8.2f ms %9.0f ms %9.1f h\n", l, p, k, per * 1000, per * r / 3600
     }'
 done
-echo "Logs: $LOGS/"
+
+cat <<EOF
+
+kernel      = mean runtime of one launch under ncu (clocks locked to base speed)
+per profile = ncu time for one launch: fixed overhead + passes x kernel
+full table  = per profile x $ROWS configs: ncu time to profile every valid config
+              of that shape. A lower bound, since the full sweep includes slower
+              configs. Excludes the timing pass and compiling.
+ncu startup = $(IFS=/; echo "${startups[*]}") s, paid once per ncu process, not per config
+Logs: $LOGS/
+EOF
