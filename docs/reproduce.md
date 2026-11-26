@@ -35,3 +35,24 @@ ALL PASSED (0 failures)
 ```
 
 Timings vary between runs. On 4096 x 4096 x 4096, the naive kernel should reach about 9% of cuBLAS throughput. Notice the `%cuBLAS` value for 127 x 257 x 129: this shape is too small to time meaningfully and can show the naive kernel beating cuBLAS. This is expected and can be ignored.
+
+## 3. Check profiling and estimate measurement time
+
+```bash
+./scripts/ncu_cost.sh
+```
+
+This step does two things:
+
+1. **Checks that profiling works on your machine.** The measurement table needs Nsight Compute (`ncu`) counters for every config. If `ncu` can't read the GPU's performance counters, the script stops and prints `ncu`'s error (usually `ERR_NVGPUCTRPERM`; see the troubleshooting notes in [setup-wsl-windows.md](setup-wsl-windows.md)).
+2. **Gives a rough estimate of how long producing the table will take.** It times `ncu` on two GPT-2 shapes (decode and prefill) and scales the cost of one profile up to every valid config of a shape.
+
+The run takes a few minutes. On the tested environment, the output was:
+
+```text
+shape                  passes      kernel  per profile  full table
+decode 1x50257x768         10     0.76 ms        48 ms       0.3 h
+prefill 512x768x3072       10     1.00 ms        66 ms       0.4 h
+```
+
+`full table` is the `ncu` time to profile every valid config of that shape. To estimate the whole table, multiply by the number of shapes. Treat the result as a lower bound: the full sweep includes slower configs and larger shapes, and the timing pass and compiling add more. The script prints a key explaining each column. Logs are written to `build/ncu_cost/`.
