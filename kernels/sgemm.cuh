@@ -1,11 +1,44 @@
 #pragma once
 
+// Copy a ROWS x COLS tile of a row-major matrix (nrows x ncols) into shared
+// memory, starting at global position (gr0, gc0). Writes 0 past the edges.
+// VEC = 1: copy 4 floats at a time with one float4 load. Needs ncols % 4 == 0
+// (rows stay 16-byte aligned); otherwise falls back to one float at a time.
+// forceinline: inlined, the compiler knows dst is shared memory.
+template <int ROWS, int COLS, int NT, int VEC>
+__device__ __forceinline__ void load_tile(float (*dst)[COLS],
+                                          const float* __restrict__ src,
+                                          int nrows, int ncols, int gr0, int gc0) {
+    static_assert(!VEC || COLS % 4 == 0, "VEC needs tile rows of a multiple of 4 floats");
+    if (VEC && ncols % 4 == 0) {
+        for (int i = threadIdx.x; i < ROWS * COLS / 4; i += NT) {
+            const int r = i / (COLS / 4);
+            const int c = i % (COLS / 4) * 4;  // first of 4 columns
+            const int gr = gr0 + r;
+            const int gc = gc0 + c;
+            // gc and ncols are multiples of 4, so all 4 are in bounds or none are
+            float4 v = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+            if (gr < nrows && gc < ncols)
+                v = *reinterpret_cast<const float4*>(&src[gr * ncols + gc]);
+            *reinterpret_cast<float4*>(&dst[r][c]) = v;
+        }
+    } else {
+        for (int i = threadIdx.x; i < ROWS * COLS; i += NT) {
+            const int r = i / COLS;
+            const int c = i % COLS;
+            const int gr = gr0 + r;
+            const int gc = gc0 + c;
+            dst[r][c] = (gr < nrows && gc < ncols) ? src[gr * ncols + gc] : 0.0f;
+        }
+    }
+}
+
 // Tiled SGEMM: C = A * B, all row-major (A: MxK, B: KxN, C: MxN).
 // Each block computes a BM x BN tile of C, stepping along K in chunks of BK.
 // Each thread computes a TM x TN sub-tile of that block tile.
 // Split-K: with splitk > 1, blockIdx.z picks a slice of K, and each block
 // adds its partial sum into C with atomicAdd (C must start at zero).
-template <int BM, int BN, int BK, int TM, int TN>
+template <int BM, int BN, int BK, int TM, int TN, int VEC>
 __global__ void __launch_bounds__((BM / TM) * (BN / TN))
 sgemm_tiled(int M, int N, int K, int splitk,
             const float* __restrict__ A,
@@ -15,9 +48,10 @@ sgemm_tiled(int M, int N, int K, int splitk,
     constexpr int NT = (BM / TM) * (BN / TN);  // threads per block
     static_assert(NT <= 1024, "too many threads per block");
 
-    // Shared-memory tiles, reused by every thread in the block
-    __shared__ float As[BM][BK];
-    __shared__ float Bs[BK][BN];
+    // Shared-memory tiles, reused by every thread in the block.
+    // 16-byte aligned so VEC's float4 stores are legal.
+    __shared__ __align__(16) float As[BM][BK];
+    __shared__ __align__(16) float Bs[BK][BN];
 
     // Top-left corner of this block's tile in C
     const int row0 = blockIdx.y * BM;
@@ -36,22 +70,10 @@ sgemm_tiled(int M, int N, int K, int splitk,
     float acc[TM][TN] = {};  // running sums, kept in registers
 
     for (int k0 = k_begin; k0 < k_end; k0 += BK) {
-        // Copy the A tile (BM x BK); write 0 past the matrix edges
-        for (int i = threadIdx.x; i < BM * BK; i += NT) {
-            const int r = i / BK;
-            const int c = i % BK;
-            const int gr = row0 + r;  // global row in A
-            const int gc = k0 + c;    // global col in A
-            As[r][c] = (gr < M && gc < K) ? A[gr * K + gc] : 0.0f;
-        }
-        // Copy the B tile (BK x BN), same pattern
-        for (int i = threadIdx.x; i < BK * BN; i += NT) {
-            const int r = i / BN;
-            const int c = i % BN;
-            const int gr = k0 + r;    // global row in B
-            const int gc = col0 + c;  // global col in B
-            Bs[r][c] = (gr < K && gc < N) ? B[gr * N + gc] : 0.0f;
-        }
+        // A tile: rows row0.., cols k0.. of A (M x K)
+        load_tile<BM, BK, NT, VEC>(As, A, M, K, row0, k0);
+        // B tile: rows k0.., cols col0.. of B (K x N)
+        load_tile<BK, BN, NT, VEC>(Bs, B, K, N, k0, col0);
 
         __syncthreads();  // tiles fully loaded before anything reads them
 
