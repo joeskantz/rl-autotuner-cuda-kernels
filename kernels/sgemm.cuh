@@ -5,8 +5,9 @@
 // VEC = 1: copy 4 floats at a time with one float4 load. Needs ncols % 4 == 0
 // (rows stay 16-byte aligned); otherwise falls back to one float at a time.
 // forceinline: inlined, the compiler knows dst is shared memory.
-template <int ROWS, int COLS, int NT, int VEC>
-__device__ __forceinline__ void load_tile(float (*dst)[COLS],
+// P: padding floats at the end of each dst row (never written).
+template <int ROWS, int COLS, int P, int NT, int VEC>
+__device__ __forceinline__ void load_tile(float (*dst)[COLS + P],
                                           const float* __restrict__ src,
                                           int nrows, int ncols, int gr0, int gc0) {
     static_assert(!VEC || COLS % 4 == 0, "VEC needs tile rows of a multiple of 4 floats");
@@ -38,7 +39,8 @@ __device__ __forceinline__ void load_tile(float (*dst)[COLS],
 // Each thread computes a TM x TN sub-tile of that block tile.
 // Split-K: with splitk > 1, blockIdx.z picks a slice of K, and each block
 // adds its partial sum into C with atomicAdd (C must start at zero).
-template <int BM, int BN, int BK, int TM, int TN, int VEC>
+// PAD = 1: 4 extra floats per shared row to spread accesses across banks.
+template <int BM, int BN, int BK, int TM, int TN, int VEC, int PAD>
 __global__ void __launch_bounds__((BM / TM) * (BN / TN))
 sgemm_tiled(int M, int N, int K, int splitk,
             const float* __restrict__ A,
@@ -50,8 +52,10 @@ sgemm_tiled(int M, int N, int K, int splitk,
 
     // Shared-memory tiles, reused by every thread in the block.
     // 16-byte aligned so VEC's float4 stores are legal.
-    __shared__ __align__(16) float As[BM][BK];
-    __shared__ __align__(16) float Bs[BK][BN];
+    // P = 4 (not 1) keeps padded rows 16-byte aligned too.
+    constexpr int P = PAD ? 4 : 0;
+    __shared__ __align__(16) float As[BM][BK + P];
+    __shared__ __align__(16) float Bs[BK][BN + P];
 
     // Top-left corner of this block's tile in C
     const int row0 = blockIdx.y * BM;
@@ -71,9 +75,9 @@ sgemm_tiled(int M, int N, int K, int splitk,
 
     for (int k0 = k_begin; k0 < k_end; k0 += BK) {
         // A tile: rows row0.., cols k0.. of A (M x K)
-        load_tile<BM, BK, NT, VEC>(As, A, M, K, row0, k0);
+        load_tile<BM, BK, P, NT, VEC>(As, A, M, K, row0, k0);
         // B tile: rows k0.., cols col0.. of B (K x N)
-        load_tile<BK, BN, NT, VEC>(Bs, B, K, N, k0, col0);
+        load_tile<BK, BN, P, NT, VEC>(Bs, B, K, N, k0, col0);
 
         __syncthreads();  // tiles fully loaded before anything reads them
 
