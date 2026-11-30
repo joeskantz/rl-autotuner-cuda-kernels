@@ -3,9 +3,11 @@
 // Tiled SGEMM: C = A * B, all row-major (A: MxK, B: KxN, C: MxN).
 // Each block computes a BM x BN tile of C, stepping along K in chunks of BK.
 // Each thread computes a TM x TN sub-tile of that block tile.
+// Split-K: with splitk > 1, blockIdx.z picks a slice of K, and each block
+// adds its partial sum into C with atomicAdd (C must start at zero).
 template <int BM, int BN, int BK, int TM, int TN>
 __global__ void __launch_bounds__((BM / TM) * (BN / TN))
-sgemm_tiled(int M, int N, int K,
+sgemm_tiled(int M, int N, int K, int splitk,
             const float* __restrict__ A,
             const float* __restrict__ B,
             float* __restrict__ C) {
@@ -25,9 +27,15 @@ sgemm_tiled(int M, int N, int K,
     const int ty = threadIdx.x / (BN / TN);
     const int tx = threadIdx.x % (BN / TN);
 
+    // This block's slice of K, rounded up to a multiple of BK so tiles
+    // never straddle two slices. The last slice may be shorter or empty.
+    const int k_per_split = ((K + splitk - 1) / splitk + BK - 1) / BK * BK;
+    const int k_begin = blockIdx.z * k_per_split;
+    const int k_end = min(K, k_begin + k_per_split);
+
     float acc[TM][TN] = {};  // running sums, kept in registers
 
-    for (int k0 = 0; k0 < K; k0 += BK) {
+    for (int k0 = k_begin; k0 < k_end; k0 += BK) {
         // Copy the A tile (BM x BK); write 0 past the matrix edges
         for (int i = threadIdx.x; i < BM * BK; i += NT) {
             const int r = i / BK;
@@ -69,14 +77,17 @@ sgemm_tiled(int M, int N, int K,
         __syncthreads();  // everyone done reading before tiles are overwritten
     }
 
-    // Write this thread's sub-tile to C, skipping out-of-bounds elements
+    // Write this thread's sub-tile to C, skipping out-of-bounds elements.
+    // One slice: plain store. Several slices: add into C atomically.
     #pragma unroll
     for (int i = 0; i < TM; ++i) {
         const int r = row0 + ty * TM + i;
         #pragma unroll
         for (int j = 0; j < TN; ++j) {
             const int c = col0 + tx * TN + j;
-            if (r < M && c < N) C[r * N + c] = acc[i][j];
+            if (r >= M || c >= N) continue;
+            if (splitk == 1) C[r * N + c] = acc[i][j];
+            else atomicAdd(&C[r * N + c], acc[i][j]);
         }
     }
 }

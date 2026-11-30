@@ -42,12 +42,17 @@ void launch_naive(int M, int N, int K, const float* A, const float* B, float* C)
     sgemm_naive<<<grid, block>>>(M, N, K, A, B, C);
 }
 
-// One thread per TM x TN sub-tile; one block per BM x BN tile of C.
+// One thread per TM x TN sub-tile; one block per BM x BN tile of C,
+// times splitk slices of K (grid z).
 template <int BM, int BN, int BK, int TM, int TN>
-void launch_tiled(int M, int N, int K, const float* A, const float* B, float* C) {
+void launch_tiled(int M, int N, int K, int splitk,
+                  const float* A, const float* B, float* C) {
     constexpr int threads = (BM / TM) * (BN / TN);
-    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM);
-    sgemm_tiled<BM, BN, BK, TM, TN><<<grid, threads>>>(M, N, K, A, B, C);
+    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM, splitk);
+    // Split-K adds partial sums into C, so C must start at zero.
+    // Done here so the zeroing counts in the timing (it's part of the cost).
+    if (splitk > 1) CUDA_CHECK(cudaMemset(C, 0, (size_t)M * N * sizeof(float)));
+    sgemm_tiled<BM, BN, BK, TM, TN><<<grid, threads>>>(M, N, K, splitk, A, B, C);
 }
 
 // Runs every kernel on one shape. Returns the number of kernels that failed.
@@ -99,9 +104,11 @@ int test_shape(cublasHandle_t handle, Shape s) {
 
     // ---- Kernels under test: add one line per kernel/config ----
     run("naive", [&] { launch_naive(M, N, K, dA, dB, dC); });
-    run("tiled 32x32x32 1x1", [&] { launch_tiled<32, 32, 32, 1, 1>(M, N, K, dA, dB, dC); });
-    run("tiled 64x64x8 4x4", [&] { launch_tiled<64, 64, 8, 4, 4>(M, N, K, dA, dB, dC); });
-    run("tiled 128x128x8 8x8", [&] { launch_tiled<128, 128, 8, 8, 8>(M, N, K, dA, dB, dC); });
+    run("tiled 32x32x32 1x1", [&] { launch_tiled<32, 32, 32, 1, 1>(M, N, K, 1, dA, dB, dC); });
+    run("tiled 64x64x8 4x4", [&] { launch_tiled<64, 64, 8, 4, 4>(M, N, K, 1, dA, dB, dC); });
+    run("tiled 128x128x8 8x8", [&] { launch_tiled<128, 128, 8, 8, 8>(M, N, K, 1, dA, dB, dC); });
+    run("tiled 64x64x8 4x4 s4", [&] { launch_tiled<64, 64, 8, 4, 4>(M, N, K, 4, dA, dB, dC); });
+    run("tiled 32x32x32 s8", [&] { launch_tiled<32, 32, 32, 1, 1>(M, N, K, 8, dA, dB, dC); });
 
     std::printf("  %-20s %12s %10.4f %10.1f %8.1f%%\n", "cuBLAS", "(reference)",
                 cublas_ms, gflops(M, N, K, cublas_ms), 100.0);
