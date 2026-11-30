@@ -18,7 +18,7 @@ The value lists live in one shared file that both the variant generator and the 
 
 **`valid(config)`** is written in Python and decides which configs exist. This is used to determine which variants to compile (i.e. which rows real tables get). It depends only on the config, not the shape, so every shape has the same set of rows. Starting rules:
 - `32 ≤ (BM/TM) * (BN/TN) ≤ 1024` threads per block
-- shared memory `4 * STAGES * (BM*(BK+p) + BK*(BN+p)) ≤ 101,376` bytes, where `p` is the padding in floats when `PAD=1`
+- shared memory `4 * STAGES * (BM*(BK+p) + BK*(BN+p)) ≤ 101,376` bytes, where `p` is the padding in floats: `p = 4` when `PAD=1` (keeps rows 16-byte aligned for `float4` loads), `p = 0` when `PAD=0`
 
 That gives 5,496 compiled variants and 21,984 rows per shape.
 
