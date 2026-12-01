@@ -4,67 +4,17 @@
 #include <cstdio>
 #include <vector>
 
-#include <cublas_v2.h>
-
 #include "common.cuh"
+#include "variants.cuh"
 #include "../kernels/sgemm_naive.cuh"
-#include "../kernels/sgemm.cuh"
-
-
-// Like CUDA_CHECK, but for cuBLAS calls (they return cublasStatus_t)
-#define CUBLAS_CHECK(call)                                                \
-    do {                                                                  \
-        cublasStatus_t st_ = (call);                                      \
-        if (st_ != CUBLAS_STATUS_SUCCESS) {                               \
-            std::fprintf(stderr, "cuBLAS error %d at %s:%d\n",            \
-                         (int)st_, __FILE__, __LINE__);                   \
-            std::exit(EXIT_FAILURE);                                      \
-        }                                                                 \
-    } while (0)
-
-constexpr double TOLERANCE = 1e-3; // max relative error to count as PASS
 
 // label: the shape's expected bottleneck, printed with its results
 struct Shape { int M, N, K; const char* label; };
-
-// Reference: row-major C = A*B is column-major C^T = B^T * A^T,
-// so swap the operands and swap M with N.
-void launch_cublas(cublasHandle_t handle, int M, int N, int K,
-                   const float* A, const float* B, float* C) {
-    const float one = 1.0f, zero = 0.0f;
-    CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
-                             N, M, K, &one, B, N, A, K, &zero, C, N));
-}
 
 void launch_naive(int M, int N, int K, const float* A, const float* B, float* C) {
     dim3 block(32, 8);
     dim3 grid((N + block.x - 1) / block.x, (M + block.y - 1) / block.y);
     sgemm_naive<<<grid, block>>>(M, N, K, A, B, C);
-}
-
-// One thread per TM x TN sub-tile; one block per BM x BN tile of C,
-// times splitk slices of K (grid z).
-template <int BM, int BN, int BK, int TM, int TN, int VEC, int PAD, int STAGES>
-void launch_tiled(int M, int N, int K, int splitk,
-                  const float* A, const float* B, float* C) {
-    constexpr int threads = (BM / TM) * (BN / TN);
-    constexpr int smem = sgemm_smem_bytes(BM, BN, BK, PAD, STAGES);
-    auto kernel = sgemm_tiled<BM, BN, BK, TM, TN, VEC, PAD, STAGES>;
-
-    // Over 48 KB of dynamic shared memory needs an opt-in. It sticks for the
-    // whole program, so do it once per kernel (static = one flag per
-    // template version), keeping the call out of the timed launches.
-    static bool smem_set = false;
-    if (!smem_set) {
-        CUDA_CHECK(cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, smem));
-        smem_set = true;
-    }
-
-    dim3 grid((N + BN - 1) / BN, (M + BM - 1) / BM, splitk);
-    // Split-K adds partial sums into C, so C must start at zero.
-    // Done here so the zeroing counts in the timing (it's part of the cost).
-    if (splitk > 1) CUDA_CHECK(cudaMemset(C, 0, (size_t)M * N * sizeof(float)));
-    kernel<<<grid, threads, smem>>>(M, N, K, splitk, A, B, C);
 }
 
 // Runs every kernel on one shape. Returns the number of kernels that failed.

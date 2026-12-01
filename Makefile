@@ -2,20 +2,46 @@ NVCC      := nvcc
 NVCCFLAGS := -O3 -arch=sm_120 -lineinfo -std=c++17
 LIBS      := -lcublas
 BUILD     := build
+GEN       := $(BUILD)/gen
+NCHUNKS   := 64
 
-.PHONY: all test clean
+# Generated variant sources: variants_00.cu ... variants_63.cu, registry.cu
+CHUNK_IDS := $(shell seq -f '%02g' 0 $(shell expr $(NCHUNKS) - 1))
+GEN_SRCS  := $(patsubst %,$(GEN)/variants_%.cu,$(CHUNK_IDS)) $(GEN)/registry.cu
+GEN_OBJS  := $(GEN_SRCS:.cu=.o)
+HEADERS   := bench/common.cuh bench/variants.cuh $(wildcard kernels/*.cuh)
 
-all: $(BUILD)/test_sgemm
+.PHONY: all test check-variants clean
+
+all: $(BUILD)/test_sgemm $(BUILD)/check_variants
 
 # Rebuild when the test, the helpers, or any kernel header changes
-$(BUILD)/test_sgemm: bench/test_sgemm.cu bench/common.cuh $(wildcard kernels/*.cuh) | $(BUILD)
+$(BUILD)/test_sgemm: bench/test_sgemm.cu $(HEADERS) | $(BUILD)
 	$(NVCC) $(NVCCFLAGS) $< -o $@ $(LIBS)
+
+# Generate the variant sources. The stamp file stands in for all of them,
+# so the script runs once, not once per file. The script only rewrites
+# files whose contents changed, so unchanged chunks aren't recompiled.
+$(GEN)/.stamp: scripts/gen_variants.py scripts/design_space.py
+	python3 scripts/gen_variants.py --chunks $(NCHUNKS) --out $(GEN)
+	touch $@
+$(GEN_SRCS): $(GEN)/.stamp ;
+
+# Each chunk compiles separately, so make -j builds them in parallel
+$(GEN)/%.o: $(GEN)/%.cu $(HEADERS)
+	$(NVCC) $(NVCCFLAGS) -I. -c $< -o $@
+
+$(BUILD)/check_variants: bench/check_variants.cu $(GEN_OBJS) $(HEADERS) | $(BUILD)
+	$(NVCC) $(NVCCFLAGS) -I. $< $(GEN_OBJS) -o $@ $(LIBS)
 
 $(BUILD):
 	mkdir -p $@
 
 test: $(BUILD)/test_sgemm
 	./$(BUILD)/test_sgemm
+
+check-variants: $(BUILD)/check_variants
+	./$(BUILD)/check_variants
 
 clean:
 	rm -rf $(BUILD)

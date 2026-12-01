@@ -13,6 +13,7 @@ Run all commands from the repo root.
 | Nsight Compute | 2025.3.1 |
 | g++ | 13.3.0 |
 | GNU Make | 4.3 |
+| Python | 3.12.3 (standard library only) |
 
 Timing results depend on the GPU, driver, and toolkit versions.
 
@@ -56,3 +57,19 @@ prefill 512x768x3072       10     1.00 ms        66 ms       0.4 h
 ```
 
 `full table` is the `ncu` time to profile every valid config of that shape. To estimate the whole table, multiply by the number of shapes. Treat the result as a lower bound: the full sweep includes slower configs and larger shapes, and the timing pass and compiling add more. The script prints a key explaining each column. Logs are written to `build/ncu_cost/`.
+
+## 4. Check every kernel variant
+
+```bash
+make -j$(nproc) check-variants
+```
+
+This generates and compiles every valid kernel config (5,496 variants, listed by `scripts/design_space.py`), then checks each one against cuBLAS at every SPLITK value (1, 2, 4, 8) on five small shapes chosen to hit edge cases.
+
+`scripts/gen_variants.py` writes the configs into 64 `.cu` files plus `registry.cu` under `build/gen/`, so `make -j` can compile them in parallel. With 16 cores, compiling takes ~1 minute and the check ~15 seconds. The run should end with:
+
+```text
+ALL PASSED (109920 checks, 0 failures)
+```
+
+Any failure is printed with its full config and shape.

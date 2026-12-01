@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <cuda_runtime.h>
+#include <cublas_v2.h>
 
 // wrap every CUDA API call, e.g. CUDA_CHECK(cudaMalloc(&p, bytes));
 #define CUDA_CHECK(call)                                            \
@@ -24,6 +25,28 @@
 // kernel launches don't return an error, so check right after launch
 // to catch bad launch configs
 #define CUDA_CHECK_LAUNCH() CUDA_CHECK(cudaGetLastError())
+
+// Like CUDA_CHECK, but for cuBLAS calls (they return cublasStatus_t)
+#define CUBLAS_CHECK(call)                                                \
+    do {                                                                  \
+        cublasStatus_t st_ = (call);                                      \
+        if (st_ != CUBLAS_STATUS_SUCCESS) {                               \
+            std::fprintf(stderr, "cuBLAS error %d at %s:%d\n",            \
+                         (int)st_, __FILE__, __LINE__);                   \
+            std::exit(EXIT_FAILURE);                                      \
+        }                                                                 \
+    } while (0)
+
+constexpr double TOLERANCE = 1e-3; // max relative error to count as PASS
+
+// Reference: row-major C = A*B is column-major C^T = B^T * A^T,
+// so swap the operands and swap M with N.
+inline void launch_cublas(cublasHandle_t handle, int M, int N, int K,
+                          const float* A, const float* B, float* C) {
+    const float one = 1.0f, zero = 0.0f;
+    CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                             N, M, K, &one, B, N, A, K, &zero, C, N));
+}
 
 // fill host array with uniform random values in [-1, 1]
 // mt19937 behaves identically on every platform
