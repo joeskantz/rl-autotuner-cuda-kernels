@@ -47,7 +47,7 @@ One row per (shape, config). Every config that `valid()` accepts has a row.
 
 **Note:** the `ncu_*` counters are tentative. The final list will be fixed after the pilot, based only on data quality (for example, dropping a counter that never varies or duplicates another), not on agent results, and before the full table is collected. This set takes 10 `ncu` replay passes: the GPU has a limited number of hardware counter registers, so they can't all be counted in a single run. Each pass reruns the kernel to collect a different subset, so the passes are not repeats, and each counter is measured once. The environment uses whichever `ncu_*` columns a table has, so changing the list doesn't change environment code.
 
-**Measurement:** timing and counters come from separate runs, joined on the row key. Timing uses 3 warmups, then `n_reps` timed launches (10), each preceded by an L2 flush. Counters come from one `ncu` process per table with default settings.
+**Measurement:** timing and counters come from separate runs, joined on the row key. Timing uses 3 warmups, then `n_reps` timed launches (10), each preceded by an L2 flush. Counters come from one `ncu` process per shape with default settings (which flush caches and lock clocks to base speed). Both passes are run by `scripts/sweep.py`.
 
 **`meta.json`:** GPU, driver, CUDA and `ncu` versions; git commit; date; timing settings; a map from each `ncu_*` column to its `ncu` metric; and `fake: true/false`.
 

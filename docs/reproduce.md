@@ -73,3 +73,22 @@ ALL PASSED (109920 checks, 0 failures)
 ```
 
 Any failure is printed with its full config and shape.
+
+## 5. Pilot sweep
+
+```bash
+python3 scripts/sweep.py
+```
+
+This measures every row (5,496 variants x 4 SPLITK values = 21,984) on three training shapes and writes `data/pilot/`: one CSV per shape plus `meta.json`, in the format described in [DATA_SPEC.md](../DATA_SPEC.md). For each shape, it runs two passes and joins their results by row:
+
+1. **Timing pass** (`build/sweep M N K`): for each row, 3 warmup launches, then 10 timed launches, each after an L2 flush. Each row's output is also checked against cuBLAS, and the run stops if any result is wrong.
+2. **Counter pass** (`ncu ... build/sweep M N K --profile`): one launch per row, profiled by `ncu`.
+
+Expect about 7 minutes of timing and 20-30 minutes of `ncu` per shape. `ncu` progress goes to `build/runs/pilot/<shape>.ncu.log`. Intermediate files go to `build/runs/pilot/` (about 370 MB of `ncu` report per shape). If the run is interrupted, rerun the same command: finished passes are skipped.
+
+To check the pipeline in about a minute first, measure a subset of variants into a scratch table:
+
+```bash
+python3 scripts/sweep.py --table test --every 200
+```

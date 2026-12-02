@@ -13,7 +13,7 @@ HEADERS   := bench/common.cuh bench/variants.cuh $(wildcard kernels/*.cuh)
 
 .PHONY: all test check-variants clean
 
-all: $(BUILD)/test_sgemm $(BUILD)/check_variants
+all: $(BUILD)/test_sgemm $(BUILD)/check_variants $(BUILD)/sweep
 
 # Rebuild when the test, the helpers, or any kernel header changes
 $(BUILD)/test_sgemm: bench/test_sgemm.cu $(HEADERS) | $(BUILD)
@@ -32,6 +32,9 @@ $(GEN)/%.o: $(GEN)/%.cu $(HEADERS)
 	$(NVCC) $(NVCCFLAGS) -I. -c $< -o $@
 
 $(BUILD)/check_variants: bench/check_variants.cu $(GEN_OBJS) $(HEADERS) | $(BUILD)
+	$(NVCC) $(NVCCFLAGS) -I. $< $(GEN_OBJS) -o $@ $(LIBS)
+
+$(BUILD)/sweep: bench/sweep.cu $(GEN_OBJS) $(HEADERS) | $(BUILD)
 	$(NVCC) $(NVCCFLAGS) -I. $< $(GEN_OBJS) -o $@ $(LIBS)
 
 $(BUILD):
