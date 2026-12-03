@@ -118,6 +118,9 @@ def main():
         timing_csv = work / f"{name}.timing.csv"
         if not timing_csv.exists():
             print(f"{name}: timing {nrows} rows", flush=True)
+            # An ncu run that was interrupted leaves the GPU locked at base clock
+            # (~20% slower), so unlock it first
+            sh("ncu", "--clock-control", "reset", stdout=subprocess.DEVNULL)
             with open(work / "tmp.csv", "w") as f:
                 sh(*cmd, stdout=f)
             (work / "tmp.csv").rename(timing_csv)
@@ -182,7 +185,8 @@ def main():
         "date": started,
         "shapes": args.shapes,
         "every": args.every,
-        "timing": "2 s GPU warmup; per row 3 warmup + 10 timed launches, L2 flushed (2x L2 memset) "
+        "timing": "GPU clocks reset (ncu --clock-control reset), then 2 s GPU warmup; "
+                  "per row 3 warmup + 10 timed launches, L2 flushed (2x L2 memset) "
                   f"before each timed one; re-timed (up to 3 tries, last kept) if std/mean > {MAX_CV}",
         "ncu_settings": f"defaults (--cache-control all, --clock-control base); fresh process per {CHUNK_ROWS} rows; "
                         f"rows with ncu duration / ms_median > {SLOW_RATIO}x the SPLITK median re-profiled once, faster kept",
