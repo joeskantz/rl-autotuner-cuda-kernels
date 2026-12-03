@@ -85,6 +85,8 @@ table.best(shape)                 # exhaustive best config, for the 90%-of-best 
 
 These are the standard GEMMs in GPT-2. Attention-score GEMMs are excluded, as they are out of scope for this project (shapes are not fixed with the model architecture, which wouldn't fit well with our project design).
 
+The lists live in `scripts/shapes.py` (`TRAIN_SHAPES`, `TEST_SHAPES`), which both the sweep and the environment import.
+
 **Training shapes:** the same layers at widths 512, 1024 and 1280 (on both sides of GPT-2 small's actual 768), each at M = 1 and M = 512, which makes 30 shapes. No training shape reuses a test shape's (N, K) pair.
 
 | Layer | Width 512 (N × K) | Width 1024 (N × K) | Width 1280 (N × K) |
@@ -105,4 +107,4 @@ These are the standard GEMMs in GPT-2. Attention-score GEMMs are excluded, as th
 | MLP down | 768 | 3072 |
 | LM head | 50257 | 768 |
 
-**Cost:** about 0.13 s of `ncu` time per row in a fresh process (measured in the pilot; `scripts/ncu_cost.sh` underestimated it 3–5×), so about 50 minutes per shape plus a few minutes of timing, and 1–3 h for each LM head prefill. About 1.5–2 days for all 40 shapes.
+**Cost:** about 40–45 minutes of `ncu` plus 3–6 minutes of timing per shape (measured in the pilot; `scripts/ncu_cost.sh` underestimated it 3–5×). The LM head prefill shapes run longer kernels: about 1.25 h (width 512) to 2 h (width 1280) each, estimated from a subset of rows. About 35 hours (~1.5 days) for all 40 shapes.

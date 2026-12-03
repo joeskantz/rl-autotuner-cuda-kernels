@@ -92,3 +92,22 @@ To check the pipeline in about a minute first, measure a subset of variants into
 ```bash
 python3 scripts/sweep.py --table test --every 200
 ```
+
+Then check the table's quality:
+
+```bash
+python3 scripts/check_table.py pilot
+```
+
+This prints one line per shape (rows re-timed, rows still noisy, best config, rows within 90% of the best) and flags problems. `FAIL` means the table is wrong (missing rows, empty values, impossible counter values) and the script exits with an error; `WARN` means more noise than usual.
+
+## 6. Full measurement table
+
+```bash
+python3 scripts/sweep.py --table full
+python3 scripts/check_table.py full
+```
+
+This measures all 40 shapes in [DATA_SPEC.md](../DATA_SPEC.md) (listed in `scripts/shapes.py`) into `data/full/`, the same way as the pilot. Training shapes go first, then test shapes, then the four LM head prefill shapes, which are the slowest. Each shape's CSV is written as soon as it finishes.
+
+Expect about 35 hours in total: about 45-50 minutes per shape, and 1.25-2 hours for each LM head prefill shape. It can run over several sittings. Stop with `Ctrl-C` and rerun the same command to continue; finished steps are skipped, and `meta.json` is rewritten with every shape's counts when the run completes. Other GPU work (the Windows desktop shares the GPU on WSL2) adds timing noise, so run it with the desktop idle, for example overnight in `tmux`. Run `check_table.py` after each sitting.

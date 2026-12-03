@@ -5,7 +5,8 @@ into chunks of rows), one re-profile round for rows slowed by other GPU work, th
 timing and counters on the row key. Intermediate files go to build/runs/<table>/;
 finished steps are skipped on rerun, so an interrupted run picks up where it left off.
 
-  python3 scripts/sweep.py                          # pilot
+  python3 scripts/sweep.py                          # pilot (3 training shapes)
+  python3 scripts/sweep.py --table full             # all 40 shapes (scripts/shapes.py)
   python3 scripts/sweep.py --table test --every 200 # quick test on a subset of variants
 """
 
@@ -20,11 +21,12 @@ import subprocess
 from pathlib import Path
 
 from design_space import SPLITK_VALUES, all_variants
+from shapes import FULL_SHAPES, PILOT_SHAPES
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# training shapes only, so the test shapes stay unseen until evaluation
-PILOT_SHAPES = ["1x4096x1024", "512x4096x1024", "512x1024x4096"]
+# Default shapes per table; any other table name measures the pilot shapes unless --shapes is given
+TABLE_SHAPES = {"pilot": PILOT_SHAPES, "full": FULL_SHAPES}
 
 # column -> ncu metric. Chosen from the pilot's data quality (see DATA_SPEC.md).
 NCU_METRICS = {
@@ -61,7 +63,8 @@ def out(*cmd):
 
 def profile(cmd, rows, work, dest, log):
     """Run ncu on the given rows (indices into the timing CSV) and save its results as
-    a CSV at dest. The .ncu-rep is deleted: ~320 MB of compiled modules whatever the rows."""
+    a CSV at dest. The .ncu-rep is deleted: it stores every compiled module the rows touch
+    (~30 MB for a chunk of neighboring rows, up to ~320 MB for rows spread over all 64)."""
     rows_file, rep, tmp = work / "tmp.rows", work / "tmp.ncu-rep", work / "tmp.ncu.csv"
     rows_file.write_text("".join(f"{r}\n" for r in rows))
     sh("ncu", "--metrics", ",".join(METRICS), "-k", "regex:sgemm_tiled", "-f", "-o", work / "tmp",
@@ -97,9 +100,10 @@ def read_counters(path, M, N, K):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--table", default="pilot")
-    p.add_argument("--shapes", nargs="+", default=PILOT_SHAPES, metavar="MxNxK")
+    p.add_argument("--shapes", nargs="+", metavar="MxNxK", help="default: the table's shapes")
     p.add_argument("--every", type=int, default=1, help="keep every S-th variant")
     args = p.parse_args()
+    args.shapes = args.shapes or [str(s) for s in TABLE_SHAPES.get(args.table, PILOT_SHAPES)]
 
     os.environ["PATH"] = "/usr/local/cuda/bin:" + os.environ["PATH"]  # not set in non-interactive shells
     work, table = ROOT / "build/runs" / args.table, ROOT / "data" / args.table
