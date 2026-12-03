@@ -1,0 +1,47 @@
+{
+  "fake": false,
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "driver": "616.92",
+  "cuda": "13.0.88",
+  "ncu": "2025.3.1.0",
+  "git_commit": "69c699ab7b6231722d14c5621af9fd714f2a3af9",
+  "git_dirty": false,
+  "date": "2026-12-02T22:29:10-06:00",
+  "shapes": [
+    "1x4096x1024",
+    "512x4096x1024",
+    "512x1024x4096"
+  ],
+  "every": 1,
+  "timing": "GPU clocks reset (ncu --clock-control reset), then 2 s GPU warmup; per row 3 warmup + 10 timed launches, L2 flushed (2x L2 memset) before each timed one; re-timed (up to 3 tries, last kept) if std/mean > 0.05",
+  "ncu_settings": "defaults (--cache-control all, --clock-control base); fresh process per 1100 rows; rows with ncu duration / ms_median > 1.25x the SPLITK median re-profiled once, faster kept",
+  "ncu_metrics": {
+    "ncu_occupancy_pct": "sm__warps_active.avg.pct_of_peak_sustained_active",
+    "ncu_sm_pct": "sm__throughput.avg.pct_of_peak_sustained_elapsed",
+    "ncu_smem_bank_conflicts": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum",
+    "ncu_l2_hit_pct": "100 * lts__t_sectors_lookup_hit.sum / (lts__t_sectors_lookup_hit.sum + lts__t_sectors_lookup_miss.sum)",
+    "ncu_l1_to_l2_sectors": "lts__t_sectors_srcunit_tex.sum",
+    "ncu_stall_long_scoreboard": "smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio",
+    "ncu_duration_us": "gpu__time_duration.sum"
+  },
+  "quality": {
+    "M1_N4096_K1024": {
+      "rows_retimed": 840,
+      "rows_still_noisy": 45,
+      "rows_reprofiled": 16,
+      "rows_replaced_by_reprofile": 10
+    },
+    "M512_N4096_K1024": {
+      "rows_retimed": 23,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 2,
+      "rows_replaced_by_reprofile": 2
+    },
+    "M512_N1024_K4096": {
+      "rows_retimed": 30,
+      "rows_still_noisy": 4,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    }
+  }
+}
