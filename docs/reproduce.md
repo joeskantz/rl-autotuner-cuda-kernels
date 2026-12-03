@@ -82,10 +82,10 @@ python3 scripts/sweep.py
 
 This measures every row (5,496 variants x 4 SPLITK values = 21,984) on three training shapes and writes `data/pilot/`: one CSV per shape plus `meta.json`, in the format described in [DATA_SPEC.md](../DATA_SPEC.md). For each shape, it runs two passes and joins their results by row:
 
-1. **Timing pass** (`build/sweep M N K`): for each row, 3 warmup launches, then 10 timed launches, each after an L2 flush. Each row's output is also checked against cuBLAS, and the run stops if any result is wrong.
-2. **Counter pass** (`ncu ... build/sweep M N K --profile`): one launch per row, profiled by `ncu`.
+1. **Timing pass** (`build/sweep M N K`): for each row, 3 warmup launches, then 10 timed launches, each after an L2 flush. Rows whose launches disagree by more than 5% are timed again. Each row's output is also checked against cuBLAS, and the run stops if any result is wrong.
+2. **Counter pass** (`ncu ... build/sweep M N K --profile --rows <file>`): one launch per row, profiled by `ncu` in chunks of 1,100 rows, each in a fresh process. Rows that look slowed by other GPU work are then profiled once more.
 
-Expect about 7 minutes of timing and 20-30 minutes of `ncu` per shape. `ncu` progress goes to `build/runs/pilot/<shape>.ncu.log`. Intermediate files go to `build/runs/pilot/` (about 370 MB of `ncu` report per shape). If the run is interrupted, rerun the same command: finished passes are skipped.
+Expect about 3 minutes of timing and 50 minutes of `ncu` per shape, so about 2.5 hours in total. Progress is printed one line per chunk, and `ncu`'s own output goes to `build/runs/pilot/<shape>.ncu.log`. Intermediate files (small CSVs) go to `build/runs/pilot/`. If the run is interrupted, rerun the same command: finished steps are skipped. Each shape's last line reports how many rows were re-timed and re-profiled; the same counts are saved in `meta.json`.
 
 To check the pipeline in about a minute first, measure a subset of variants into a scratch table:
 

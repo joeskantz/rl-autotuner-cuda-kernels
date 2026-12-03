@@ -6,3 +6,5 @@ build/
 
 # Python bytecode cache
 __pycache__/
+
+data/pilot-v0
