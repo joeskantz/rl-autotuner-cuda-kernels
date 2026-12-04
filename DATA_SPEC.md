@@ -77,6 +77,8 @@ table.configs()                   # every config with a row, used for action mas
 table.best(shape)                 # exhaustive best config, for the 90%-of-best metric
 ```
 
+The loader is `scripts/table.py`. It skips the held-out test shapes unless called with `load_table(path, allow_test=True)`, so `data/full` can be used during development without exposing them. It refuses a table whose rows don't match `valid()` or contain empty values. Measurements are counted by `scripts/session.py` (budget, cache, metrics), which the RL environment (`scripts/env.py`) and every baseline share.
+
 **Counters in the state:** every `ncu_*` column except `ncu_duration_us`. Two are raw counts that grow with the shape, so the loader divides them to make shapes comparable: `ncu_smem_bank_conflicts` by the FLOPs (`2·M·N·K`), and `ncu_l1_to_l2_sectors × 32` bytes by the minimum traffic (`4·(M·K + K·N + M·N)` bytes).
 
 **Action masking** uses the table's rows, not `valid()`. At each step, an action is allowed if the config it leads to is in `table.configs()`. STOP is always allowed, and stepping past the end of a value list is masked. Because the mask is "has a row", the agent can never reach a config without a measurement. On load, `load_table` checks that the rows match `valid()`'s set, to catch a stale or incomplete table.
