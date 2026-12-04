@@ -1,0 +1,20 @@
+[project]
+name = "rl-autotuner-cuda-kernels"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "gymnasium>=1.4.0",
+    "numpy>=2.5.5",
+    "sb3-contrib>=2.9.2",
+    "torch>=2.15.0",
+]
+
+[tool.uv.sources]
+# Linux: CPU-only torch (training runs on the CPU, and this keeps the desktop's GPU
+# and CUDA toolkit out of it). macOS wheels from PyPI have no CUDA anyway.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

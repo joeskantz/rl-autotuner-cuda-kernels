@@ -111,3 +111,16 @@ python3 scripts/check_table.py full
 This measures all 40 shapes in [DATA_SPEC.md](../DATA_SPEC.md) (listed in `scripts/shapes.py`) into `data/full/`, the same way as the pilot. Training shapes go first, then test shapes, then the four LM head prefill shapes, which are the slowest. Each shape's CSV is written as soon as it finishes.
 
 Expect about 35 hours in total: about 45-50 minutes per shape, and 1.25-2 hours for each LM head prefill shape. It can run over several sittings. Stop with `Ctrl-C` and rerun the same command to continue; finished steps are skipped, and `meta.json` is rewritten with every shape's counts when the run completes. Other GPU work (the Windows desktop shares the GPU on WSL2) adds timing noise, so run it with the desktop idle, for example overnight in `tmux`. Run `check_table.py` after each sitting.
+
+## 7. Python environment (RL training and baselines)
+
+Needs [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`). From the repo root:
+
+```bash
+uv sync
+uv run python scripts/test_tuning.py
+```
+
+`uv sync` creates `.venv/` with the Python version in `.python-version` (3.12) and the exact package versions in `uv.lock`. Run the RL and baseline scripts with `uv run python scripts/<name>.py`.
+
+Training runs on the CPU. On Linux, `pyproject.toml` installs PyTorch's CPU-only build, so the venv has no CUDA libraries and does not interact with the CUDA toolkit from step 1. The measurement scripts (steps 5–6) use only the Python standard library and don't need this environment.

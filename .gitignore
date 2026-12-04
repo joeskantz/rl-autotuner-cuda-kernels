@@ -8,3 +8,6 @@ build/
 __pycache__/
 
 data/pilot-v0
+
+# Python virtual environment (uv)
+.venv/
