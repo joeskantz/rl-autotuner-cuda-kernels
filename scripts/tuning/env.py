@@ -36,8 +36,8 @@ Observation (a list of floats; layout in observation_names()), each scaled to ro
 import math
 import random
 
-from session import Session
-from table import PARAM_VALUES, Config, flops, min_bytes
+from scripts.tuning.session import Session
+from scripts.tuning.table import PARAM_VALUES, Config, flops, min_bytes
 
 STEP_PARAMS = ("BM", "BN", "BK", "TM", "TN", "STAGES", "SPLITK")
 TOGGLE_PARAMS = ("VEC", "PAD")

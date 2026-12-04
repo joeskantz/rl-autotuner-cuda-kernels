@@ -40,7 +40,7 @@ Timings vary between runs. On 4096 x 4096 x 4096, the naive kernel should reach 
 ## 3. Check profiling and estimate measurement time
 
 ```bash
-./scripts/ncu_cost.sh
+./scripts/measure/ncu_cost.sh
 ```
 
 This step does two things:
@@ -64,9 +64,9 @@ prefill 512x768x3072       10     1.00 ms        66 ms       0.4 h
 make -j$(nproc) check-variants
 ```
 
-This generates and compiles every valid kernel config (5,496 variants, listed by `scripts/design_space.py`), then checks each one against cuBLAS at every SPLITK value (1, 2, 4, 8) on five small shapes chosen to hit edge cases.
+This generates and compiles every valid kernel config (5,496 variants, listed by `scripts/common/design_space.py`), then checks each one against cuBLAS at every SPLITK value (1, 2, 4, 8) on five small shapes chosen to hit edge cases.
 
-`scripts/gen_variants.py` writes the configs into 64 `.cu` files plus `registry.cu` under `build/gen/`, so `make -j` can compile them in parallel. With 16 cores, compiling takes ~1 minute and the check ~15 seconds. The run should end with:
+`scripts/measure/gen_variants.py` writes the configs into 64 `.cu` files plus `registry.cu` under `build/gen/`, so `make -j` can compile them in parallel. With 16 cores, compiling takes ~1 minute and the check ~15 seconds. The run should end with:
 
 ```text
 ALL PASSED (109920 checks, 0 failures)
@@ -77,7 +77,7 @@ Any failure is printed with its full config and shape.
 ## 5. Pilot sweep
 
 ```bash
-python3 scripts/sweep.py
+python3 -m scripts.measure.sweep
 ```
 
 This measures every row (5,496 variants x 4 SPLITK values = 21,984) on three training shapes and writes `data/pilot/`: one CSV per shape plus `meta.json`, in the format described in [DATA_SPEC.md](../DATA_SPEC.md). For each shape, it runs two passes and joins their results by row:
@@ -90,13 +90,13 @@ Expect about 3 minutes of timing and 50 minutes of `ncu` per shape, so about 2.5
 To check the pipeline in about a minute first, measure a subset of variants into a scratch table:
 
 ```bash
-python3 scripts/sweep.py --table test --every 200
+python3 -m scripts.measure.sweep --table test --every 200
 ```
 
 Then check the table's quality:
 
 ```bash
-python3 scripts/check_table.py pilot
+python3 -m scripts.measure.check_table pilot
 ```
 
 This prints one line per shape (rows re-timed, rows still noisy, best config, rows within 90% of the best) and flags problems. `FAIL` means the table is wrong (missing rows, empty values, impossible counter values) and the script exits with an error; `WARN` means more noise than usual.
@@ -104,11 +104,11 @@ This prints one line per shape (rows re-timed, rows still noisy, best config, ro
 ## 6. Full measurement table
 
 ```bash
-python3 scripts/sweep.py --table full
-python3 scripts/check_table.py full
+python3 -m scripts.measure.sweep --table full
+python3 -m scripts.measure.check_table full
 ```
 
-This measures all 40 shapes in [DATA_SPEC.md](../DATA_SPEC.md) (listed in `scripts/shapes.py`) into `data/full/`, the same way as the pilot. Training shapes go first, then test shapes, then the four LM head prefill shapes, which are the slowest. Each shape's CSV is written as soon as it finishes.
+This measures all 40 shapes in [DATA_SPEC.md](../DATA_SPEC.md) (listed in `scripts/common/shapes.py`) into `data/full/`, the same way as the pilot. Training shapes go first, then test shapes, then the four LM head prefill shapes, which are the slowest. Each shape's CSV is written as soon as it finishes.
 
 Expect about 35 hours in total: about 45-50 minutes per shape, and 1.25-2 hours for each LM head prefill shape. It can run over several sittings. Stop with `Ctrl-C` and rerun the same command to continue; finished steps are skipped, and `meta.json` is rewritten with every shape's counts when the run completes. Other GPU work (the Windows desktop shares the GPU on WSL2) adds timing noise, so run it with the desktop idle, for example overnight in `tmux`. Run `check_table.py` after each sitting.
 
@@ -118,9 +118,9 @@ Needs [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install
 
 ```bash
 uv sync
-uv run python scripts/test_tuning.py
+uv run python -m unittest discover -s scripts -t .
 ```
 
-`uv sync` creates `.venv/` with the Python version in `.python-version` (3.12) and the exact package versions in `uv.lock`. Run the RL and baseline scripts with `uv run python scripts/<name>.py`.
+`uv sync` creates `.venv/` with the Python version in `.python-version` (3.12) and the exact package versions in `uv.lock`. Run the RL and baseline scripts from the repo root as modules, e.g. `uv run python -m scripts.ppo.train_ppo`.
 
 Training runs on the CPU. On Linux, `pyproject.toml` installs PyTorch's CPU-only build, so the venv has no CUDA libraries and does not interact with the CUDA toolkit from step 1. The measurement scripts (steps 5–6) use only the Python standard library and don't need this environment.

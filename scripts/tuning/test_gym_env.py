@@ -1,6 +1,6 @@
 """Tests for the gymnasium wrapper, on the pilot table.
 
-  uv run python scripts/test_gym_env.py
+  uv run python -m scripts.tuning.test_gym_env
 """
 
 import unittest
@@ -11,10 +11,10 @@ from sb3_contrib.common.maskable.utils import get_action_masks, is_masking_suppo
 from stable_baselines3.common.env_checker import check_env
 from stable_baselines3.common.env_util import make_vec_env
 
-from env import STOP
-from gym_env import GymTuningEnv
-from shapes import Shape
-from table import load_table
+from scripts.common.shapes import Shape
+from scripts.tuning.env import STOP
+from scripts.tuning.gym_env import GymTuningEnv
+from scripts.tuning.table import load_table
 
 TABLE = load_table("data/pilot")
 DECODE = Shape(1, 4096, 1024)

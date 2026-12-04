@@ -1,7 +1,7 @@
 """Data-quality report for a measured table (data/<table>/). Run after each sweep sitting.
 
-  python3 scripts/check_table.py          # data/full
-  python3 scripts/check_table.py pilot    # data/pilot
+  python3 -m scripts.measure.check_table          # data/full
+  python3 -m scripts.measure.check_table pilot    # data/pilot
 
 One line per shape, then any problems. FAIL = the table is wrong (missing or extra
 rows, empty values, impossible counters); WARN = worth a look (more noise than usual).
@@ -15,9 +15,9 @@ import statistics
 import sys
 from pathlib import Path
 
-from design_space import SPLITK_VALUES, all_variants
-from shapes import Shape
-from sweep import KEY, MAX_CV, NCU_METRICS, ROOT, SLOW_RATIO, TABLE_SHAPES
+from scripts.common.design_space import SPLITK_VALUES, all_variants
+from scripts.common.shapes import Shape
+from scripts.measure.sweep import KEY, MAX_CV, NCU_METRICS, ROOT, SLOW_RATIO, TABLE_SHAPES
 
 CONFIG = KEY[3:]  # every key column except M, N, K
 MAX_NOISY = 0.01  # WARN if more than 1% of a shape's rows are still noisy after re-timing

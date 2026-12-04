@@ -53,7 +53,7 @@ One row per (shape, config). Every config that `valid()` accepts has a row.
 
 The set takes 10 `ncu` replay passes: the GPU has a limited number of hardware counter registers, so they can't all be counted in a single run. Each pass reruns the kernel to collect a different subset, so the passes are not repeats, and each counter is measured once. The environment uses whichever `ncu_*` columns a table has, so changing the list doesn't change environment code.
 
-**Measurement:** timing and counters come from separate runs, joined on the row key. Both are run by `scripts/sweep.py`.
+**Measurement:** timing and counters come from separate runs, joined on the row key. Both are run by `scripts/measure/sweep.py`.
 - **Timing:** 3 warmups, then `n_reps` timed launches (10), each preceded by an L2 flush. Other GPU work (the Windows desktop shares the GPU) occasionally slows a few launches, so `ms_median` is used rather than the mean, and a row whose launches disagree by more than 5% (std ÷ mean) is timed again, up to `n_tries` = 3; the last try is kept.
 - **Counters:** `ncu` with default settings (which flush caches and lock clocks to base speed). Each shape is split into chunks of 1,100 rows, each profiled by a fresh `ncu` process, since one long-running process slows down about 4×. A row whose `ncu_duration_us` is more than 1.25× the usual ratio to `ms_median` for its SPLITK value was likely slowed by other GPU work; it is profiled once more and the faster result kept.
 
@@ -77,7 +77,7 @@ table.configs()                   # every config with a row, used for action mas
 table.best(shape)                 # exhaustive best config, for the 90%-of-best metric
 ```
 
-The loader is `scripts/table.py`. It skips the held-out test shapes unless called with `load_table(path, allow_test=True)`, so `data/full` can be used during development without exposing them. It refuses a table whose rows don't match `valid()` or contain empty values. Measurements are counted by `scripts/session.py` (budget, cache, metrics), which the RL environment (`scripts/env.py`) and every baseline share.
+The loader is `scripts/tuning/table.py`. It skips the held-out test shapes unless called with `load_table(path, allow_test=True)`, so `data/full` can be used during development without exposing them. It refuses a table whose rows don't match `valid()` or contain empty values. Measurements are counted by `scripts/tuning/session.py` (budget, cache, metrics), which the RL environment (`scripts/tuning/env.py`) and every baseline share.
 
 **Counters in the state:** every `ncu_*` column except `ncu_duration_us`. Two are raw counts that grow with the shape, so the loader divides them to make shapes comparable: `ncu_smem_bank_conflicts` by the FLOPs (`2·M·N·K`), and `ncu_l1_to_l2_sectors × 32` bytes by the minimum traffic (`4·(M·K + K·N + M·N)` bytes).
 
@@ -87,7 +87,7 @@ The loader is `scripts/table.py`. It skips the held-out test shapes unless calle
 
 These are the standard GEMMs in GPT-2. Attention-score GEMMs are excluded, as they are out of scope for this project (shapes are not fixed with the model architecture, which wouldn't fit well with our project design).
 
-The lists live in `scripts/shapes.py` (`TRAIN_SHAPES`, `TEST_SHAPES`), which both the sweep and the environment import.
+The lists live in `scripts/common/shapes.py` (`TRAIN_SHAPES`, `TEST_SHAPES`), which both the sweep and the environment import.
 
 **Training shapes:** the same layers at widths 512, 1024 and 1280 (on both sides of GPT-2 small's actual 768), each at M = 1 and M = 512, which makes 30 shapes. No training shape reuses a test shape's (N, K) pair.
 
@@ -109,4 +109,4 @@ The lists live in `scripts/shapes.py` (`TRAIN_SHAPES`, `TEST_SHAPES`), which bot
 | MLP down | 768 | 3072 |
 | LM head | 50257 | 768 |
 
-**Cost:** about 40–45 minutes of `ncu` plus 3–6 minutes of timing per shape (measured in the pilot; `scripts/ncu_cost.sh` underestimated it 3–5×). The LM head prefill shapes run longer kernels: about 1.25 h (width 512) to 2 h (width 1280) each, estimated from a subset of rows. About 35 hours (~1.5 days) for all 40 shapes.
+**Cost:** about 40–45 minutes of `ncu` plus 3–6 minutes of timing per shape (measured in the pilot; `scripts/measure/ncu_cost.sh` underestimated it 3–5×). The LM head prefill shapes run longer kernels: about 1.25 h (width 512) to 2 h (width 1280) each, estimated from a subset of rows. About 35 hours (~1.5 days) for all 40 shapes.

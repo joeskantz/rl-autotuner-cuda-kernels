@@ -5,9 +5,9 @@ into chunks of rows), one re-profile round for rows slowed by other GPU work, th
 timing and counters on the row key. Intermediate files go to build/runs/<table>/;
 finished steps are skipped on rerun, so an interrupted run picks up where it left off.
 
-  python3 scripts/sweep.py                          # pilot (3 training shapes)
-  python3 scripts/sweep.py --table full             # all 40 shapes (scripts/shapes.py)
-  python3 scripts/sweep.py --table test --every 200 # quick test on a subset of variants
+  python3 -m scripts.measure.sweep                          # pilot (3 training shapes)
+  python3 -m scripts.measure.sweep --table full             # all 40 shapes (scripts/common/shapes.py)
+  python3 -m scripts.measure.sweep --table test --every 200 # quick test on a subset of variants
 """
 
 import argparse
@@ -20,10 +20,10 @@ import statistics
 import subprocess
 from pathlib import Path
 
-from design_space import SPLITK_VALUES, all_variants
-from shapes import FULL_SHAPES, PILOT_SHAPES
+from scripts.common.design_space import SPLITK_VALUES, all_variants
+from scripts.common.shapes import FULL_SHAPES, PILOT_SHAPES
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 # Default shapes per table; any other table name measures the pilot shapes unless --shapes is given
 TABLE_SHAPES = {"pilot": PILOT_SHAPES, "full": FULL_SHAPES}

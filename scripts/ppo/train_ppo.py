@@ -1,7 +1,7 @@
 """Train one MaskablePPO agent, then evaluate it on each shape of the table.
 
-  uv run python scripts/train_ppo.py    # pilot, counters on, seed 0
-  uv run python scripts/train_ppo.py --no-counters --seed 3 --timesteps 500000
+  uv run python -m scripts.ppo.train_ppo    # pilot, counters on, seed 0
+  uv run python -m scripts.ppo.train_ppo --no-counters --seed 3 --timesteps 500000
 
 Writes build/ppo/<run>/model.zip and results.json. Evaluation, per shape:
 - deterministic: the policy's most likely action at every step (one fixed trajectory,
@@ -22,10 +22,10 @@ import torch
 from sb3_contrib import MaskablePPO
 from stable_baselines3.common.env_util import make_vec_env
 
-from env import DEFAULT_START
-from gym_env import GymTuningEnv
-from session import Session
-from table import ROOT, load_table
+from scripts.tuning.env import DEFAULT_START
+from scripts.tuning.gym_env import GymTuningEnv
+from scripts.tuning.session import Session
+from scripts.tuning.table import ROOT, load_table
 
 
 def run_episode(model, env, shape, deterministic):
@@ -111,7 +111,7 @@ def main():
             print(f"{str(shape):16s} {method:14s} {r['reach_90']:9.0%} {r['reach_95']:9.0%} {med:>13s} "
                   f"{r['mean_fraction_of_best']:9.0%} {r['mean_used']:9.1f}" + (f"  ({end})" if method == "ppo determ." else ""))
     (out / "results.json").write_text(json.dumps(results, indent=1))
-    print(f"\nwrote {out.relative_to(ROOT)}/")
+    print(f"\nwrote {out}/")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 The environment and the baselines read measurements only through this module.
 
-Held-out test shapes (shapes.TEST_SHAPES) are skipped unless allow_test=True, so nothing
+Held-out test shapes (scripts/common/shapes.py, TEST_SHAPES) are skipped unless allow_test=True, so nothing
 tuned during development can see them by accident.
 """
 
@@ -13,10 +13,10 @@ from array import array
 from pathlib import Path
 from typing import NamedTuple
 
-from design_space import SPLITK_VALUES, VALUES, all_variants
-from shapes import TEST_SHAPES, Shape
+from scripts.common.design_space import SPLITK_VALUES, VALUES, all_variants
+from scripts.common.shapes import TEST_SHAPES, Shape
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class Config(NamedTuple):

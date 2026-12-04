@@ -14,7 +14,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from env import TuningEnv
+from scripts.tuning.env import TuningEnv
 
 
 class GymTuningEnv(gym.Env):

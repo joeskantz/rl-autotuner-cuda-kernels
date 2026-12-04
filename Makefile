@@ -22,8 +22,8 @@ $(BUILD)/test_sgemm: bench/test_sgemm.cu $(HEADERS) | $(BUILD)
 # Generate the variant sources. The stamp file stands in for all of them,
 # so the script runs once, not once per file. The script only rewrites
 # files whose contents changed, so unchanged chunks aren't recompiled.
-$(GEN)/.stamp: scripts/gen_variants.py scripts/design_space.py
-	python3 scripts/gen_variants.py --chunks $(NCHUNKS) --out $(GEN)
+$(GEN)/.stamp: scripts/measure/gen_variants.py scripts/common/design_space.py
+	python3 -m scripts.measure.gen_variants --chunks $(NCHUNKS) --out $(GEN)
 	touch $@
 $(GEN_SRCS): $(GEN)/.stamp ;
 

@@ -1,4 +1,4 @@
-// Times every variant at every SPLITK value on one shape. Run by scripts/sweep.py.
+// Times every variant at every SPLITK value on one shape. Run by scripts/measure/sweep.py.
 //
 //   sweep M N K [--every S]                        timing CSV to stdout
 //   sweep M N K --profile [--every S] [--rows F]   one launch per row, for ncu

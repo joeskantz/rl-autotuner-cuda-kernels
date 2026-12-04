@@ -1,6 +1,6 @@
 """Tests for the table loader, Session and TuningEnv, on the pilot table.
 
-  python3 scripts/test_tuning.py
+  python3 -m scripts.tuning.test_tuning
 """
 
 import csv
@@ -11,10 +11,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from env import ACTIONS, DEFAULT_START, STOP, TuningEnv, apply
-from session import BudgetExhausted, Session
-from shapes import PILOT_SHAPES, TEST_SHAPES, Shape
-from table import ROOT, Config, expected_configs, load_table
+from scripts.common.shapes import PILOT_SHAPES, TEST_SHAPES, Shape
+from scripts.tuning.env import ACTIONS, DEFAULT_START, STOP, TuningEnv, apply
+from scripts.tuning.session import BudgetExhausted, Session
+from scripts.tuning.table import ROOT, Config, expected_configs, load_table
 
 PILOT = ROOT / "data" / "pilot"
 TABLE = load_table(PILOT)

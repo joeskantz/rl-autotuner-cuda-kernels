@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Estimates ncu's cost per kernel profile, to size the full counter-collection run.
-# Usage, on the GPU machine (takes a few minutes): ./scripts/ncu_cost.sh
+# Usage, on the GPU machine (takes a few minutes): ./scripts/measure/ncu_cost.sh
 #
 # For each shape, times ncu profiling 1 and then N launches of sgemm_tiled.
 # (t_N - t_1) / (N - 1) is the cost of one profile, excluding ncu startup,
 # which is paid once per ncu process.
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 export PATH=/usr/local/cuda/bin:$PATH  # ~/.bashrc only adds this in interactive shells
 
 METRICS=(
