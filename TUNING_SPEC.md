@@ -50,7 +50,7 @@ Exception: methods that learn from training shapes (PPO and the portfolio baseli
 
 **7. Shapes:** which shapes each method uses for training, validation and testing is listed in [Shapes by phase](#shapes-by-phase) below.
 
-**8. Seeds:** two disjoint sets, so hyperparameters are never chosen on the runs that are reported (avoids maximization bias).
+**8. Seeds:** two disjoint sets, so hyperparameters are never chosen on the runs that are reported (avoids maximization bias). Both, and the per-(seed, shape) generator, are in `scripts/common/seeds.py` (`TUNING_SEEDS`, `FINAL_SEEDS`, `run_rng`).
 - **Tuning seeds:** 100–104, five runs per hyperparameter setting, used only on validation shapes (decision 10).
 - **Final seeds:** 30 seeds drawn once at random (2026-12-05) and used only for the reported runs: 40717, 66079, 247045, 273890, 286747, 370927, 381603, 445036, 454539, 518996, 520655, 535831, 551372, 560982, 604447, 631625, 670227, 683767, 692202, 715994, 741145, 741462, 767329, 797325, 820073, 883173, 907894, 982291, 986360, 992998.
 - Every method uses the same seed list (common random seeds).
@@ -78,7 +78,7 @@ Exception: methods that learn from training shapes (PPO and the portfolio baseli
 
 ### Results format
 
-One JSON file per method and split, read by a single evaluation script:
+One JSON file per method, split and setting, read by a single evaluation script. Write it with `write_results` and `run_record` from `scripts/tuning/results.py`:
 
 ```json
 {
@@ -102,7 +102,7 @@ One JSON file per method and split, read by a single evaluation script:
 - `configs`: the measured configs in order, as `str(config)`. Optional, for debugging.
 - `provenance`: from `scripts/common/provenance.py` (git commit, uncommitted changes, package versions).
 
-Metrics are computed from `history` by the evaluation script, never by the methods themselves.
+Metrics are computed from `history` by the evaluation script, never by the methods themselves. The primary score is `primary_score` (or `score_session` for a finished `Session`) in `scripts/tuning/results.py`; use it to choose settings on validation shapes.
 
 ### Evaluation
 
@@ -141,7 +141,7 @@ The criteria from the project proposal ("Evaluating Success"), computed as worde
 
 ## Shapes by phase
 
-Decision 7 of the [tuning protocol](#tuning-protocol). Width 1024 is the validation set because it copies the test setup: the test width 768 also lies between two training widths and is never trained on. The test shapes are used once, in the final evaluation. Shape names are `MxNxK`; decode is M = 1, prefill M = 512 (full table in [DATA_SPEC.md, Shapes](DATA_SPEC.md#shapes)).
+Decision 7 of the [tuning protocol](#tuning-protocol). Width 1024 is the validation set because it copies the test setup: the test width 768 also lies between two training widths and is never trained on. The test shapes are used once, in the final evaluation. The lists are in `scripts/common/shapes.py`: `TUNE_TRAIN_SHAPES` (training while choosing hyperparameters), `VAL_SHAPES`, `TRAIN_SHAPES` (final training) and `TEST_SHAPES`. Shape names are `MxNxK`; decode is M = 1, prefill M = 512 (full table in [DATA_SPEC.md, Shapes](DATA_SPEC.md#shapes)).
 
 ### PPO
 

@@ -38,6 +38,12 @@ def shapes_at(widths):
 TRAIN_SHAPES = shapes_at((512, 1024, 1280))  # 30
 TEST_SHAPES = shapes_at((768,))  # 10, held out until evaluation
 
+# While choosing hyperparameters (TUNING_SPEC.md, "Shapes by phase"): train on widths 512 and
+# 1280, score on width 1024. Like the test width 768, the validation width lies between two
+# training widths. The final runs train on all of TRAIN_SHAPES.
+TUNE_TRAIN_SHAPES = shapes_at((512, 1280))  # 20
+VAL_SHAPES = shapes_at((1024,))  # 10
+
 # Three training shapes (width 1024 MLP up, decode and prefill, and MLP down)
 PILOT_SHAPES = [Shape(1, 4096, 1024), Shape(512, 4096, 1024), Shape(512, 1024, 4096)]
 
@@ -55,9 +61,12 @@ FULL_SHAPES = ([s for s in TRAIN_SHAPES if not is_lm_head_prefill(s)]
 assert len(TRAIN_SHAPES) == 30 and len(TEST_SHAPES) == 10
 assert not {(s.N, s.K) for s in TRAIN_SHAPES} & {(s.N, s.K) for s in TEST_SHAPES}
 assert set(PILOT_SHAPES) <= set(TRAIN_SHAPES)
+assert not set(TUNE_TRAIN_SHAPES) & set(VAL_SHAPES)
+assert set(TUNE_TRAIN_SHAPES) | set(VAL_SHAPES) == set(TRAIN_SHAPES)
 assert sorted(FULL_SHAPES) == sorted(TRAIN_SHAPES + TEST_SHAPES)
 
 if __name__ == "__main__":
-    for name, group in [("train", TRAIN_SHAPES), ("test", TEST_SHAPES)]:
+    for name, group in [("train", TRAIN_SHAPES), ("test", TEST_SHAPES),
+                        ("tune-train", TUNE_TRAIN_SHAPES), ("validation", VAL_SHAPES)]:
         print(f"{name} ({len(group)}): " + " ".join(map(str, group)))
     print(f"full sweep order: " + " ".join(map(str, FULL_SHAPES)))
