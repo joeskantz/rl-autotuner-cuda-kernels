@@ -1,6 +1,6 @@
 # Data Spec
 
-Table format and shape list specifications. Both kernel development and RL environment need to agree here.
+What the measurement tables contain and how they were made: design space, table format, measurement settings, and shape lists. How methods use the tables (loader, environment, tuning protocol, evaluation) is in [TUNING_SPEC.md](TUNING_SPEC.md).
 
 ## Design space
 
@@ -25,7 +25,7 @@ That gives 5,496 compiled variants and 21,984 rows per shape.
 ## Table format
 
 ```
-data/<table-name>/        e.g. fake/, pilot/, full/
+data/<table-name>/        pilot/ or full/
   meta.json
   M1_N768_K768.csv        one CSV per shape
 ```
@@ -58,30 +58,6 @@ The set takes 10 `ncu` replay passes: the GPU has a limited number of hardware c
 - **Counters:** `ncu` with default settings (which flush caches and lock clocks to base speed). Each shape is split into chunks of 1,100 rows, each profiled by a fresh `ncu` process, since one long-running process slows down about 4×. A row whose `ncu_duration_us` is more than 1.25× the usual ratio to `ms_median` for its SPLITK value was likely slowed by other GPU work; it is profiled once more and the faster result kept.
 
 **`meta.json`:** GPU, driver, CUDA and `ncu` versions; git commit; date; timing and `ncu` settings; a map from each `ncu_*` column to its `ncu` metric; per-shape counts of re-timed and re-profiled rows; and `fake: true/false`.
-
-## Python access
-
-The environment and baselines never read the CSVs directly. They go through a small loader, so switching from fake to real data means changing only the path:
-
-```python
-table = load_table("data/full")   # or "data/fake"
-
-shape  = Shape(M=1, N=768, K=768)
-config = Config(BM=64, BN=64, BK=8, TM=4, TN=4, VEC=0, STAGES=1, SPLITK=1, PAD=0)
-
-m = table.lookup(shape, config)   # one "measurement" = one row of the table
-m.ms_median                       # timing, used for the reward
-m.counters["ncu_sm_pct"]          # counters, added to the state (with-counters agents only)
-
-table.configs()                   # every config with a row, used for action masking
-table.best(shape)                 # exhaustive best config, for the 90%-of-best metric
-```
-
-The loader is `scripts/tuning/table.py`. It skips the held-out test shapes unless called with `load_table(path, allow_test=True)`, so `data/full` can be used during development without exposing them. It refuses a table whose rows don't match `valid()` or contain empty values. Measurements are counted by `scripts/tuning/session.py` (budget, cache, metrics), which the RL environment (`scripts/tuning/env.py`) and every baseline share.
-
-**Counters in the state:** every `ncu_*` column except `ncu_duration_us`. Two are raw counts that grow with the shape, so the loader divides them to make shapes comparable: `ncu_smem_bank_conflicts` by the FLOPs (`2·M·N·K`), and `ncu_l1_to_l2_sectors × 32` bytes by the minimum traffic (`4·(M·K + K·N + M·N)` bytes).
-
-**Action masking** uses the table's rows, not `valid()`. At each step, an action is allowed if the config it leads to is in `table.configs()`. STOP is always allowed, and stepping past the end of a value list is masked. Because the mask is "has a row", the agent can never reach a config without a measurement. On load, `load_table` checks that the rows match `valid()`'s set, to catch a stale or incomplete table.
 
 ## Shapes
 

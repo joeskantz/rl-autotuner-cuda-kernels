@@ -1,8 +1,8 @@
 """One tuning run: the measurement budget, the cache, and the best-so-far history.
 
-Every tuning method (the RL agent and the random search, hill climbing and Bayesian
-optimization baselines) measures through a Session, so all of them count measurements
-the same way:
+Every tuning method (the RL agent and the random search, hill climbing, Bayesian
+optimization and portfolio baselines) measures through a Session, so all of them count
+measurements the same way:
 - measuring a config uses one measurement from the budget;
 - measuring a config again is served from the cache and costs nothing;
 - once the budget is spent, measuring a new config raises BudgetExhausted.

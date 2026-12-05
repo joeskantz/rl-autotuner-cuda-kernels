@@ -13,7 +13,7 @@ step moves one parameter.
 
 Actions (ACTIONS): one step up or down the value list of BM, BN, BK, TM, TN, STAGES or
 SPLITK (14), toggle VEC or PAD (2), STOP. A move is allowed only if the config it leads to
-has a row in the table (DATA_SPEC.md, "Action masking"); STOP is always allowed.
+has a row in the table (TUNING_SPEC.md, "Action masking"); STOP is always allowed.
 
 Reward: log(best after) - log(best before) - lam for a new measurement. Moving to a config
 already measured is served from the cache: no measurement is used and the reward is 0.

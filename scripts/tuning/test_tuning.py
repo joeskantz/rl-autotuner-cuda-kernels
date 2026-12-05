@@ -52,7 +52,7 @@ class TestTable(unittest.TestCase):
             self.assertEqual(m.gflops, float(r["gflops"]))
             self.assertEqual(m.ms_median, float(r["ms_median"]))
             self.assertEqual(m.counters["ncu_sm_pct"], float(r["ncu_sm_pct"]))
-            # normalized counters (DATA_SPEC.md, "Counters in the state")
+            # normalized counters (TUNING_SPEC.md, "Counters in the state")
             self.assertAlmostEqual(m.counters["ncu_smem_bank_conflicts"],
                                    float(r["ncu_smem_bank_conflicts"]) / (2 * 1 * 4096 * 1024))
             self.assertAlmostEqual(m.counters["ncu_l1_to_l2_sectors"],

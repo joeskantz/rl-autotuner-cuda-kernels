@@ -53,7 +53,7 @@ def min_bytes(shape):
     return 4 * (shape.M * shape.K + shape.K * shape.N + shape.M * shape.N)
 
 
-# Raw counts that grow with the shape, divided so shapes are comparable (DATA_SPEC.md)
+# Raw counts that grow with the shape, divided so shapes are comparable (TUNING_SPEC.md, "Counters in the state")
 NORMALIZE = {
     "ncu_smem_bank_conflicts": flops, # conflicts per FLOP
     "ncu_l1_to_l2_sectors": lambda s: min_bytes(s) / 32, # traffic / minimum traffic
