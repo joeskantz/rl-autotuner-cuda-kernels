@@ -6,6 +6,8 @@ dependencies = [
     "gymnasium>=1.4.0",
     "numpy>=2.5.5",
     "sb3-contrib>=2.9.2",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
     "torch>=2.15.0",
 ]
 
