@@ -1,0 +1,306 @@
+{
+  "fake": false,
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "driver": "616.92",
+  "cuda": "13.0.88",
+  "ncu": "2025.3.1.0",
+  "git_commit": "b1b8fecc67071feacbb2ec67250157ca6fcbaf0b",
+  "git_dirty": false,
+  "date": "2026-12-03T08:52:52-06:00",
+  "shapes": [
+    "1x1536x512",
+    "512x1536x512",
+    "1x512x512",
+    "512x512x512",
+    "1x2048x512",
+    "512x2048x512",
+    "1x512x2048",
+    "512x512x2048",
+    "1x50257x512",
+    "1x3072x1024",
+    "512x3072x1024",
+    "1x1024x1024",
+    "512x1024x1024",
+    "1x4096x1024",
+    "512x4096x1024",
+    "1x1024x4096",
+    "512x1024x4096",
+    "1x50257x1024",
+    "1x3840x1280",
+    "512x3840x1280",
+    "1x1280x1280",
+    "512x1280x1280",
+    "1x5120x1280",
+    "512x5120x1280",
+    "1x1280x5120",
+    "512x1280x5120",
+    "1x50257x1280",
+    "1x2304x768",
+    "512x2304x768",
+    "1x768x768",
+    "512x768x768",
+    "1x3072x768",
+    "512x3072x768",
+    "1x768x3072",
+    "512x768x3072",
+    "1x50257x768",
+    "512x50257x512",
+    "512x50257x1024",
+    "512x50257x1280",
+    "512x50257x768"
+  ],
+  "every": 1,
+  "timing": "GPU clocks reset (ncu --clock-control reset), then 2 s GPU warmup; per row 3 warmup + 10 timed launches, L2 flushed (2x L2 memset) before each timed one; re-timed (up to 3 tries, last kept) if std/mean > 0.05",
+  "ncu_settings": "defaults (--cache-control all, --clock-control base); fresh process per 1100 rows; rows with ncu duration / ms_median > 1.25x the SPLITK median re-profiled once, faster kept",
+  "ncu_metrics": {
+    "ncu_occupancy_pct": "sm__warps_active.avg.pct_of_peak_sustained_active",
+    "ncu_sm_pct": "sm__throughput.avg.pct_of_peak_sustained_elapsed",
+    "ncu_smem_bank_conflicts": "l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum",
+    "ncu_l2_hit_pct": "100 * lts__t_sectors_lookup_hit.sum / (lts__t_sectors_lookup_hit.sum + lts__t_sectors_lookup_miss.sum)",
+    "ncu_l1_to_l2_sectors": "lts__t_sectors_srcunit_tex.sum",
+    "ncu_stall_long_scoreboard": "smsp__average_warps_issue_stalled_long_scoreboard_per_issue_active.ratio",
+    "ncu_duration_us": "gpu__time_duration.sum"
+  },
+  "quality": {
+    "M1_N1536_K512": {
+      "rows_retimed": 3161,
+      "rows_still_noisy": 1254,
+      "rows_reprofiled": 1246,
+      "rows_replaced_by_reprofile": 627
+    },
+    "M512_N1536_K512": {
+      "rows_retimed": 68,
+      "rows_still_noisy": 14,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N512_K512": {
+      "rows_retimed": 6296,
+      "rows_still_noisy": 2994,
+      "rows_reprofiled": 597,
+      "rows_replaced_by_reprofile": 312
+    },
+    "M512_N512_K512": {
+      "rows_retimed": 385,
+      "rows_still_noisy": 42,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N2048_K512": {
+      "rows_retimed": 2756,
+      "rows_still_noisy": 1092,
+      "rows_reprofiled": 1543,
+      "rows_replaced_by_reprofile": 835
+    },
+    "M512_N2048_K512": {
+      "rows_retimed": 36,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N512_K2048": {
+      "rows_retimed": 1201,
+      "rows_still_noisy": 257,
+      "rows_reprofiled": 177,
+      "rows_replaced_by_reprofile": 102
+    },
+    "M512_N512_K2048": {
+      "rows_retimed": 50,
+      "rows_still_noisy": 11,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N50257_K512": {
+      "rows_retimed": 35,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 1,
+      "rows_replaced_by_reprofile": 1
+    },
+    "M1_N3072_K1024": {
+      "rows_retimed": 439,
+      "rows_still_noisy": 41,
+      "rows_reprofiled": 317,
+      "rows_replaced_by_reprofile": 115
+    },
+    "M512_N3072_K1024": {
+      "rows_retimed": 36,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N1024_K1024": {
+      "rows_retimed": 2450,
+      "rows_still_noisy": 637,
+      "rows_reprofiled": 571,
+      "rows_replaced_by_reprofile": 276
+    },
+    "M512_N1024_K1024": {
+      "rows_retimed": 46,
+      "rows_still_noisy": 5,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N4096_K1024": {
+      "rows_retimed": 218,
+      "rows_still_noisy": 18,
+      "rows_reprofiled": 37,
+      "rows_replaced_by_reprofile": 22
+    },
+    "M512_N4096_K1024": {
+      "rows_retimed": 27,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N1024_K4096": {
+      "rows_retimed": 158,
+      "rows_still_noisy": 7,
+      "rows_reprofiled": 1,
+      "rows_replaced_by_reprofile": 1
+    },
+    "M512_N1024_K4096": {
+      "rows_retimed": 28,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N50257_K1024": {
+      "rows_retimed": 21,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 1,
+      "rows_replaced_by_reprofile": 1
+    },
+    "M1_N3840_K1280": {
+      "rows_retimed": 139,
+      "rows_still_noisy": 16,
+      "rows_reprofiled": 17,
+      "rows_replaced_by_reprofile": 14
+    },
+    "M512_N3840_K1280": {
+      "rows_retimed": 29,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N1280_K1280": {
+      "rows_retimed": 718,
+      "rows_still_noisy": 158,
+      "rows_reprofiled": 281,
+      "rows_replaced_by_reprofile": 151
+    },
+    "M512_N1280_K1280": {
+      "rows_retimed": 40,
+      "rows_still_noisy": 5,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N5120_K1280": {
+      "rows_retimed": 168,
+      "rows_still_noisy": 39,
+      "rows_reprofiled": 1,
+      "rows_replaced_by_reprofile": 1
+    },
+    "M512_N5120_K1280": {
+      "rows_retimed": 20,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N1280_K5120": {
+      "rows_retimed": 63,
+      "rows_still_noisy": 15,
+      "rows_reprofiled": 1,
+      "rows_replaced_by_reprofile": 1
+    },
+    "M512_N1280_K5120": {
+      "rows_retimed": 44,
+      "rows_still_noisy": 7,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N50257_K1280": {
+      "rows_retimed": 21,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N2304_K768": {
+      "rows_retimed": 1109,
+      "rows_still_noisy": 300,
+      "rows_reprofiled": 395,
+      "rows_replaced_by_reprofile": 214
+    },
+    "M512_N2304_K768": {
+      "rows_retimed": 35,
+      "rows_still_noisy": 5,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N768_K768": {
+      "rows_retimed": 4277,
+      "rows_still_noisy": 1510,
+      "rows_reprofiled": 573,
+      "rows_replaced_by_reprofile": 309
+    },
+    "M512_N768_K768": {
+      "rows_retimed": 91,
+      "rows_still_noisy": 20,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N3072_K768": {
+      "rows_retimed": 743,
+      "rows_still_noisy": 82,
+      "rows_reprofiled": 569,
+      "rows_replaced_by_reprofile": 269
+    },
+    "M512_N3072_K768": {
+      "rows_retimed": 23,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N768_K3072": {
+      "rows_retimed": 391,
+      "rows_still_noisy": 32,
+      "rows_reprofiled": 16,
+      "rows_replaced_by_reprofile": 15
+    },
+    "M512_N768_K3072": {
+      "rows_retimed": 36,
+      "rows_still_noisy": 6,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M1_N50257_K768": {
+      "rows_retimed": 22,
+      "rows_still_noisy": 0,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M512_N50257_K512": {
+      "rows_retimed": 43,
+      "rows_still_noisy": 22,
+      "rows_reprofiled": 2,
+      "rows_replaced_by_reprofile": 2
+    },
+    "M512_N50257_K1024": {
+      "rows_retimed": 26,
+      "rows_still_noisy": 12,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    },
+    "M512_N50257_K1280": {
+      "rows_retimed": 2,
+      "rows_still_noisy": 1,
+      "rows_reprofiled": 2,
+      "rows_replaced_by_reprofile": 2
+    },
+    "M512_N50257_K768": {
+      "rows_retimed": 49,
+      "rows_still_noisy": 22,
+      "rows_reprofiled": 0,
+      "rows_replaced_by_reprofile": 0
+    }
+  }
+}
