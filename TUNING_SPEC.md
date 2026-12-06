@@ -237,3 +237,15 @@ The final evaluation, run once, on the same 10 shapes as PPO.
 - `512x768x3072` (width 768, MLP down, prefill)
 - `1x50257x768` (width 768, LM head, decode)
 - `512x50257x768` (width 768, LM head, prefill)
+
+#### Greedy hill climbing
+
+From the current config, shuffle the valid one-edit directions using the run's generator and move on the first strict improvement in GFLOP/s. Equal throughput keeps the current config. At a local optimum, restart uniformly at an unmeasured valid config and keep the run's cache and best throughput.
+
+The validation grid for `restart_after` is 0, 10, and 25. Zero allows a climb to continue until a local optimum. A positive value also restarts after that many new measurements in the climb, including its starting config. Run all three settings with `uv run python -m scripts.baselines.hill_climbing`. Each writes one standard JSON file under `results/validation/` and prints its mean primary score over the 10 validation shapes and five tuning seeds. For final evaluation, pass `--split test --restart-after N` with the winning interval (first listed in an exact tie).
+
+#### Bayesian optimization
+
+Run `uv run python -m scripts.baselines.bayes_opt` for the validation grid. The initial design contains 5 or 10 measurements, counting the default start and sampling the others uniformly without replacement. The surrogate is a Gaussian process with a Matérn 5/2 kernel, fixed length scale (0.5 or 1.0), and diagonal regularization of 1e-6. Inputs are the nine config indices scaled to [0, 1] as in PPO. Targets are log GFLOP/s, standardized during each fit.
+
+After initialization, each measurement maximizes expected improvement over the best observed log GFLOP/s among 256 randomly sampled unmeasured valid configs (or all remaining if fewer). The first maximum in the seeded sample breaks ties. Each of the four settings writes one validation results file. Select the highest mean primary score, breaking exact ties by smaller initial design and then smaller length scale. Pass the selected values to `--split test --initial-samples N --length-scale L` at final evaluation.
