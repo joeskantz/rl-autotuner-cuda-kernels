@@ -1,54 +1,41 @@
-"""Train one MaskablePPO agent, then evaluate it.
+"""Train one MaskablePPO agent, then run its deterministic policy once on each eval shape.
 
-  uv run python -m scripts.ppo.train_ppo                  # pilot, counters on, seed 0
-  uv run python -m scripts.ppo.train_ppo --no-counters --seed 3 --timesteps 500000
-  uv run python -m scripts.ppo.train_ppo --train-shapes 1x4096x1024 512x4096x1024 \\
-      --eval-shapes 512x1024x4096 --tag holdout                # evaluate on an unseen shape
+  uv run python -m scripts.ppo.train_ppo                       # pilot table, counters on, seed 0
+  uv run python -m scripts.ppo.train_ppo --table full --no-counters --seed 3 --timesteps 500000 \\
+      --train-shapes 1x1536x512 512x1536x512 --eval-shapes 1x3072x1024
 
-Trains on --train-shapes (default: every shape in the table) and evaluates on --eval-shapes
-(default: the training shapes). Each evaluated shape is labeled "train" or "held out". The
-held-out test shapes (TEST_SHAPES in scripts/common/shapes.py) are never loaded here:
-evaluate on them in a separate script, at the very end.
+Protocol runs go through launch.py and collect.py. Test shapes are never loaded here.
 
-Writes build/ppo/<table>-<counters>-s<seed>[-<tag>]/model.zip and results.json, and refuses
-to overwrite an existing results.json without --force. results.json records the options,
-the PPO hyperparameters, the code, packages and machine, and the table that was read.
-
-Evaluation, per shape:
-- deterministic: the policy's most likely action at every step (one fixed trajectory,
-  since the start config and the table are fixed);
-- sampled: actions drawn from the policy, over --eval-episodes episodes;
-- random search (--reference, on by default): the start config, then random unmeasured
-  configs, as a sanity reference.
-Each reports the share of runs reaching 90% / 95% of the exhaustive best within the budget.
+Writes to --out (default build/ppo/<table>-<counters>-s<seed>/): model.zip, TensorBoard logs
+in tb/, and results.json (options, setting, PPO hyperparameters, provenance, the deterministic
+run on each eval shape in the shared results format, their mean primary score, and with
+--eval-every the learning curve).
 """
 
 import argparse
 import json
-import random
 import statistics
 import time
 from pathlib import Path
 
 import torch
 from sb3_contrib import MaskablePPO
+from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.logger import configure
 
 from scripts.common.provenance import provenance
 from scripts.common.shapes import TEST_SHAPES, Shape
-from scripts.tuning.env import DEFAULT_START
 from scripts.tuning.gym_env import GymTuningEnv
-from scripts.tuning.session import Session
+from scripts.tuning.results import run_record, score_session
 from scripts.tuning.table import ROOT, load_table
 
 PACKAGES = ("torch", "stable-baselines3", "sb3-contrib", "gymnasium", "numpy")
 HYPERPARAMETERS = ("gamma", "gae_lambda", "n_steps", "batch_size", "n_epochs", "learning_rate",
                    "clip_range", "ent_coef", "vf_coef", "max_grad_norm")
-REFERENCE_RUNS = 2000
 
 
 def parse_shape(text):
-    """'1x4096x1024' -> Shape(1, 4096, 1024), the format sweep.py --shapes uses."""
     try:
         M, N, K = (int(x) for x in text.lower().split("x"))
     except ValueError:
@@ -56,48 +43,43 @@ def parse_shape(text):
     return Shape(M, N, K)
 
 
-def run_episode(model, env, shape, deterministic):
-    """One episode on a shape; returns (session, how it ended)."""
+def run_episode(model, env, shape):
+    """The deterministic policy's run on a shape; returns (session, how it ended)."""
     obs, _ = env.reset(options={"shape": shape})
     while True:
-        action, _ = model.predict(obs, action_masks=env.action_masks(), deterministic=deterministic)
+        action, _ = model.predict(obs, action_masks=env.action_masks(), deterministic=True)
         obs, _, terminated, truncated, _ = env.step(action)
         if terminated or truncated:
             s = env.inner.session
-            end = "budget" if s.exhausted else "stop" if terminated else "step cap"
-            return s, end
+            return s, "budget" if s.exhausted else "stop" if terminated else "step cap"
 
 
-def random_search(table, shape, budget, rng, others):
-    """others: every config except the start, built once by the caller."""
-    s = Session(table, shape, budget)
-    s.measure(DEFAULT_START)
-    for c in rng.sample(others, budget - 1):
-        s.measure(c)
-    return s
+class Logging(BaseCallback):
+    """TensorBoard: each training episode's measurements and fraction of best, and every
+    `every` timesteps the deterministic policy's mean primary score on the eval shapes
+    (scored at the start of a rollout, i.e. after the previous rollout's update)."""
 
+    def __init__(self, table, env, shapes, every):
+        super().__init__()
+        self.table, self.env, self.shapes, self.every = table, env, shapes, every
+        self.curve = []
 
-def summarize(sessions):
-    """Share of runs reaching 90% / 95% of best, and median measurements to 90% among those that did."""
-    n90 = [s.measurements_to(0.9) for s in sessions]
-    reached = [n for n in n90 if n is not None]
-    return {
-        "runs": len(sessions),
-        "reach_90": sum(n is not None for n in n90) / len(sessions),
-        "reach_95": sum(s.measurements_to(0.95) is not None for s in sessions) / len(sessions),
-        "median_to_90": statistics.median(reached) if reached else None,
-        "mean_fraction_of_best": statistics.mean(s.fraction_of_best() for s in sessions),
-        "mean_used": statistics.mean(s.used for s in sessions),
-    }
+    def _on_step(self):
+        for done, info in zip(self.locals["dones"], self.locals["infos"]):
+            if done:
+                self.logger.record_mean("rollout/measurements", info["used"])
+                self.logger.record_mean("rollout/fraction_of_best",
+                                        info["best_gflops"] / self.table.best_gflops(info["shape"]))
+        return True
 
+    def _on_rollout_start(self):
+        if self.every and self.num_timesteps >= self.every * (len(self.curve) + 1):
+            self.score()
 
-def hyperparameters(model):
-    """The PPO settings actually used. Schedules (e.g. clip_range) are given at the start of training."""
-    hp = {name: getattr(model, name) for name in HYPERPARAMETERS}
-    hp = {name: v(1.0) if callable(v) else v for name, v in hp.items()}
-    hp["net_arch"] = model.policy.net_arch
-    hp["activation_fn"] = model.policy.activation_fn.__name__
-    return hp
+    def score(self):
+        score = statistics.mean(score_session(run_episode(self.model, self.env, s)[0]) for s in self.shapes)
+        self.curve.append({"timesteps": self.num_timesteps, "score": score})
+        self.logger.record("eval/score", score)
 
 
 def parse_args(argv):
@@ -105,19 +87,16 @@ def parse_args(argv):
     p.add_argument("--table", default="pilot", help="table under data/ (default: pilot)")
     p.add_argument("--train-shapes", nargs="+", type=parse_shape, metavar="MxNxK",
                    help="default: every shape in the table")
-    p.add_argument("--eval-shapes", nargs="+", type=parse_shape, metavar="MxNxK",
-                   help="default: the training shapes")
+    p.add_argument("--eval-shapes", nargs="*", type=parse_shape, metavar="MxNxK",
+                   help="default: the training shapes; none: no evaluation")
     p.add_argument("--counters", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--timesteps", type=int, default=200_000)
-    p.add_argument("--budget", type=int, default=50)
     p.add_argument("--lam", type=float, default=0.01)
-    p.add_argument("--n-envs", type=int, default=1)
-    p.add_argument("--eval-episodes", type=int, default=200, help="sampled episodes per shape")
-    p.add_argument("--reference", action=argparse.BooleanOptionalAction, default=True,
-                   help=f"random-search reference, {REFERENCE_RUNS} runs per shape (default: on)")
-    p.add_argument("--tag", help="added to the run name, e.g. to tell shape splits apart")
-    p.add_argument("--out", type=Path, help="default: build/ppo/<table>-<counters>-s<seed>[-<tag>]")
+    p.add_argument("--net-arch", nargs="+", type=int, default=[64, 64], metavar="UNITS",
+                   help="hidden layers of the policy and value networks (default: 64 64)")
+    p.add_argument("--eval-every", type=int, default=0, metavar="STEPS", help="learning curve interval")
+    p.add_argument("--out", type=Path)
     p.add_argument("--force", action="store_true", help="overwrite an existing results.json")
     return p, p.parse_args(argv)
 
@@ -129,65 +108,63 @@ def main(argv=None):
 
     # Check everything before training, so a mistake costs seconds, not a whole run
     train = list(dict.fromkeys(args.train_shapes or table.shapes()))
-    evaluate = list(dict.fromkeys(args.eval_shapes or train))
+    evaluate = list(dict.fromkeys(train if args.eval_shapes is None else args.eval_shapes))
     for flag, shapes in (("--train-shapes", train), ("--eval-shapes", evaluate)):
         for s in shapes:
             if s in TEST_SHAPES:
                 p.error(f"{flag}: {s} is a held-out test shape, never loaded here")
             if s not in table.shapes():
-                p.error(f"{flag}: {s} is not in data/{args.table} (it has {' '.join(map(str, table.shapes()))})")
-    name = f"{args.table}-{'counters' if args.counters else 'nocounters'}-s{args.seed}"
-    name += f"-{args.tag}" if args.tag else ""
-    out = (args.out or ROOT / "build" / "ppo" / name).resolve()
+                p.error(f"{flag}: {s} is not in data/{args.table}")
+    if args.eval_every and not evaluate:
+        p.error("--eval-every needs eval shapes")
+    out = (args.out or ROOT / "build" / "ppo" /
+           f"{args.table}-{'counters' if args.counters else 'nocounters'}-s{args.seed}").resolve()
     if (out / "results.json").exists() and not args.force:
-        p.error(f"{out} already has results.json: use --tag to name this run differently, or --force to overwrite")
+        p.error(f"{out} already has results.json (--force to overwrite)")
     out.mkdir(parents=True, exist_ok=True)
 
     results = {
         "options": vars(args) | {"train_shapes": [str(s) for s in train],
                                  "eval_shapes": [str(s) for s in evaluate], "out": str(out)},
+        "setting": {"counters": args.counters, "lam": args.lam, "net_arch": args.net_arch,
+                    "timesteps": args.timesteps},
         "provenance": provenance(ROOT, PACKAGES),  # recorded before training: the code that ran
-        "table": {k: table.meta.get(k) for k in ("git_commit", "date", "fake")} | {"path": str(table.path)},
+        "table": {k: table.meta.get(k) for k in ("git_commit", "date")} | {"path": str(table.path)},
     }
 
-    env_kwargs = dict(budget=args.budget, counters=args.counters, lam=args.lam)
-    print(f"{name}: train on {len(train)} shapes, evaluate on {len(evaluate)}, budget {args.budget}, "
-          f"lam {args.lam}, {args.timesteps:,} steps")
-    vec = make_vec_env(lambda: GymTuningEnv(table, shapes=train, **env_kwargs), n_envs=args.n_envs, seed=args.seed)
-    model = MaskablePPO("MlpPolicy", vec, seed=args.seed, device="cpu", verbose=0)
+    env_kwargs = dict(counters=args.counters, lam=args.lam)
+    vec = make_vec_env(lambda: GymTuningEnv(table, shapes=train, **env_kwargs), seed=args.seed)
+    model = MaskablePPO("MlpPolicy", vec, seed=args.seed, device="cpu", verbose=0,
+                        policy_kwargs={"net_arch": args.net_arch})
+    model.set_logger(configure(str(out / "tb"), ["tensorboard"]))
+    env = GymTuningEnv(table, shapes=evaluate or train, **env_kwargs)
+    logging = Logging(table, env, evaluate, args.eval_every)
+    print(f"{out.name}: train on {len(train)} shapes, evaluate on {len(evaluate)}, {args.timesteps:,} steps")
     t0 = time.time()
-    model.learn(args.timesteps, progress_bar=False)
-    train_s = time.time() - t0
-    print(f"trained {model.num_timesteps:,} steps in {train_s:.0f} s ({model.num_timesteps / train_s:,.0f} steps/s)")
+    model.learn(args.timesteps, callback=logging)
+    seconds = time.time() - t0
+    print(f"trained {model.num_timesteps:,} steps in {seconds:.0f} s ({model.num_timesteps / seconds:,.0f} steps/s)")
     model.save(out / "model")
-    results["hyperparameters"] = hyperparameters(model)
-    results["training"] = {"timesteps_requested": args.timesteps, "timesteps_trained": model.num_timesteps,
-                           "seconds": train_s}
+    if args.eval_every:  # the final point (the last rollout start came before the last update)
+        logging.score()
+        model.logger.dump(model.num_timesteps)
+        results["curve"] = logging.curve
 
-    env = GymTuningEnv(table, shapes=evaluate, **env_kwargs)
-    rng = random.Random(args.seed)
-    others = [c for c in table.configs() if c != DEFAULT_START]
-    results["shapes"] = {}
-    print(f"\n{'shape':16s} {'role':8s} {'method':14s} {'reach 90%':>9s} {'reach 95%':>9s} "
-          f"{'median to 90%':>13s} {'mean frac':>9s} {'mean used':>9s}")
+    hp = {k: getattr(model, k) for k in HYPERPARAMETERS}
+    results["hyperparameters"] = {k: v(1.0) if callable(v) else v for k, v in hp.items()} | {
+        "net_arch": model.policy.net_arch, "activation_fn": model.policy.activation_fn.__name__}
+    results["training"] = {"timesteps": model.num_timesteps, "seconds": seconds}
+    results["runs"], scores = [], []
     for shape in evaluate:
-        role = "train" if shape in train else "held out"
-        det, end = run_episode(model, env, shape, deterministic=True)
-        methods = {
-            "ppo determ.": summarize([det]) | {"end": end, "trace": [str(c) for c in det.trace]},
-            "ppo sampled": summarize([run_episode(model, env, shape, False)[0] for _ in range(args.eval_episodes)]),
-        }
-        if args.reference:
-            methods["random search"] = summarize(
-                [random_search(table, shape, args.budget, rng, others) for _ in range(REFERENCE_RUNS)])
-        results["shapes"][str(shape)] = {"role": role, "methods": methods}
-        for method, r in methods.items():
-            med = "-" if r["median_to_90"] is None else f"{r['median_to_90']:g}"
-            print(f"{str(shape):16s} {role:8s} {method:14s} {r['reach_90']:9.0%} {r['reach_95']:9.0%} {med:>13s} "
-                  f"{r['mean_fraction_of_best']:9.0%} {r['mean_used']:9.1f}" + (f"  ({end})" if method == "ppo determ." else ""))
-
+        s, end = run_episode(model, env, shape)
+        results["runs"].append(run_record(s, args.seed) | {"end": end})
+        scores.append(score_session(s))
+        print(f"{str(shape):16s} score {scores[-1]:.3f}, 90% after {s.measurements_to(0.9) or '-'}, "
+              f"used {s.used} ({end})")
+    if scores:
+        results["score"] = statistics.mean(scores)
+        print(f"mean primary score: {results['score']:.4f}")
     (out / "results.json").write_text(json.dumps(results, indent=1, default=str))
-    print(f"\nwrote {out}/")
     return out
 
 
