@@ -23,9 +23,8 @@ from scripts.tuning.session import Session
 from scripts.tuning.table import ROOT, load_table
 
 BUDGET = 50
-INITIAL_SAMPLES = (5, 10)  # includes DEFAULT_START
-LENGTH_SCALES = (0.5, 1.0)
-CANDIDATES = 256
+INITIAL_SAMPLES = (3, 5, 10)  # includes DEFAULT_START
+LENGTH_SCALES = (0.5, 1.0, 2.0, 4.0)
 
 
 def expected_improvement(mean_log, std_log, best_log):
@@ -46,7 +45,7 @@ def bayes_opt(table, shape, seed, initial_samples, length_scale, *, budget=BUDGE
     session = Session(table, shape, budget)
     model = GaussianProcessRegressor(kernel=Matern(length_scale=length_scale, nu=2.5),
                                      alpha=1e-6, optimizer=None, normalize_y=True)
-    # Sample positions from this shrinking list so acquisition never requests a repeat.
+    # Unmeasured configs; removing each measured one means nothing is requested twice.
     available = list(range(len(configs)))
     position = configs.index(DEFAULT_START)
     observed, log_gflops = [], []
@@ -63,11 +62,8 @@ def bayes_opt(table, shape, seed, initial_samples, length_scale, *, budget=BUDGE
             position = rng.randrange(len(available))
             continue
         model.fit(features[observed], log_gflops)
-        positions = rng.sample(range(len(available)), min(CANDIDATES, len(available)))
-        candidates = [available[p] for p in positions]
-        pred, std = model.predict(features[candidates], return_std=True)
-        improvement = expected_improvement(pred, std, max(log_gflops))
-        position = positions[np.argmax(improvement)]
+        pred, std = model.predict(features[available], return_std=True)  # every unmeasured config
+        position = int(np.argmax(expected_improvement(pred, std, max(log_gflops))))
 
 
 def main(argv=None):
@@ -99,7 +95,7 @@ def main(argv=None):
                     if not final:
                         scores.append(score_session(session))
             setting = {"initial_samples": initial, "length_scale": scale, "kernel": "matern_2.5",
-                       "acquisition": "expected_improvement", "candidates": CANDIDATES}
+                       "acquisition": "expected_improvement", "candidates": "all"}
             write_results(path, "bayes_opt", args.split, runs, setting=setting, budget=BUDGET,
                           packages=("numpy", "scipy", "scikit-learn"), force=args.force)
             print(f"{path}: {len(runs)} runs" + (f", validation score {mean(scores):.6f}" if scores else ""),
