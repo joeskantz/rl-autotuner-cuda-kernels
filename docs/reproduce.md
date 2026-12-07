@@ -13,7 +13,7 @@ Run all commands from the repo root.
 | Nsight Compute | 2025.3.1 |
 | g++ | 13.3.0 |
 | GNU Make | 4.3 |
-| Python | 3.12.3 (standard library only) |
+| Python | 3.12.3 (measurement: standard library only; RL and baselines: step 7) |
 
 Timing results depend on the GPU, driver, and toolkit versions.
 
@@ -124,3 +124,49 @@ uv run python -m unittest discover -s scripts -t .
 `uv sync` creates `.venv/` with the Python version in `.python-version` (3.12) and the exact package versions in `uv.lock`. Run the RL and baseline scripts from the repo root as modules, e.g. `uv run python -m scripts.ppo.train_ppo`.
 
 Training runs on the CPU. On Linux, `pyproject.toml` installs PyTorch's CPU-only build, so the venv has no CUDA libraries and does not interact with the CUDA toolkit from step 1. The measurement scripts (steps 5–6) use only the Python standard library and don't need this environment.
+
+## 8. PPO: learning curve, grid, final runs
+
+The protocol is in [TUNING_SPEC.md](../TUNING_SPEC.md) (decisions 8–10). `launch.py` runs a phase as 10 parallel `train_ppo.py` processes (`--jobs` to change), writes each run to `build/ppo/<phase>/<setting>/s<seed>/`, and skips finished runs, so an interrupted phase resumes when rerun. Times below are for the 16-thread desktop. Watch training with `uv run tensorboard --logdir build/ppo`.
+
+```bash
+# Learning curve: default setting (λ 0.01, 64x64), 5 tuning seeds x counters on/off, 3M steps (~40 min)
+uv run python -m scripts.ppo.launch curve --timesteps 3000000
+uv run python -m scripts.ppo.collect curve > results/ppo_curve.txt   # pick N where the score levels off: 500k
+
+# Grid: λ {0, 0.001, 0.003, 0.01, 0.03} x network {64x64, 256x256} x 5 seeds x 2 conditions (~1.5 h)
+uv run python -m scripts.ppo.launch grid --timesteps 500000
+uv run python -m scripts.ppo.collect validation      # results/validation/ppo_*.json + ranking; best per condition
+
+# Final: 30 final seeds per condition with its chosen setting, trained on all 30 training shapes (~45 min)
+uv run python -m scripts.ppo.launch final --timesteps 500000 --counters on --lam 0.003 --net-arch 256 256
+uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --lam 0.003 --net-arch 64 64
+uv run python -m scripts.ppo.collect test            # once: results/test/ppo_*.json
+```
+
+## 9. Baselines
+
+Each baseline chooses its setting on the validation shapes, then runs once on the test shapes with the chosen setting. All are deterministic for a given seed, and each takes seconds to minutes.
+
+```bash
+uv run python -m scripts.baselines.random_search
+uv run python -m scripts.baselines.hill_climbing     # restart grid 0 / 10 / 25
+uv run python -m scripts.baselines.bayes_opt         # 12 settings (~6 min)
+uv run python -m scripts.baselines.portfolio
+
+uv run python -m scripts.baselines.random_search --split test
+uv run python -m scripts.baselines.hill_climbing --split test --restart-after 0
+uv run python -m scripts.baselines.bayes_opt --split test --initial-samples 5 --length-scale 1.0
+uv run python -m scripts.baselines.portfolio --split test
+```
+
+## 10. Evaluation
+
+```bash
+uv run python -m scripts.tuning.evaluate              # test split: all six methods
+uv run python -m scripts.tuning.evaluate validation   # each method's best validation setting
+```
+
+Writes `results/evaluation/<split>/summary.md` (summary tables with bootstrap CIs, per-shape table, question 1 tests, question 2 comparisons and proposal tiers) and `curves.png`.
+
+`results/` already holds the committed outputs of steps 8–10. The baseline scripts and `collect test` refuse to overwrite existing results files, so to reproduce into this checkout, delete them first (or pass `--out-dir` to the baseline scripts).
