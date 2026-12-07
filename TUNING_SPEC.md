@@ -238,6 +238,10 @@ The final evaluation, run once, on the same 10 shapes as PPO.
 - `1x50257x768` (width 768, LM head, decode)
 - `512x50257x768` (width 768, LM head, prefill)
 
+#### Random search
+
+Run `uv run python -m scripts.baselines.random_search` for validation. Each run measures the default start and then samples 49 distinct configurations uniformly from the remaining valid configurations using the generator for its seed and shape. Random search has no hyperparameters. The 50 validation runs are written to `results/validation/random_search.json`. Use `--split test` at final evaluation.
+
 #### Greedy hill climbing
 
 From the current config, shuffle the valid one-edit directions using the run's generator and move on the first strict improvement in GFLOP/s. Equal throughput keeps the current config. At a local optimum, restart uniformly at an unmeasured valid config and keep the run's cache and best throughput.

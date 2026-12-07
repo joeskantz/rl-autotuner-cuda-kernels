@@ -34,11 +34,11 @@ import torch
 from sb3_contrib import MaskablePPO
 from stable_baselines3.common.env_util import make_vec_env
 
+from scripts.baselines.random_search import random_search
 from scripts.common.provenance import provenance
 from scripts.common.shapes import TEST_SHAPES, Shape
 from scripts.tuning.env import DEFAULT_START
 from scripts.tuning.gym_env import GymTuningEnv
-from scripts.tuning.session import Session
 from scripts.tuning.table import ROOT, load_table
 
 PACKAGES = ("torch", "stable-baselines3", "sb3-contrib", "gymnasium", "numpy")
@@ -66,15 +66,6 @@ def run_episode(model, env, shape, deterministic):
             s = env.inner.session
             end = "budget" if s.exhausted else "stop" if terminated else "step cap"
             return s, end
-
-
-def random_search(table, shape, budget, rng, others):
-    """others: every config except the start, built once by the caller."""
-    s = Session(table, shape, budget)
-    s.measure(DEFAULT_START)
-    for c in rng.sample(others, budget - 1):
-        s.measure(c)
-    return s
 
 
 def summarize(sessions):
