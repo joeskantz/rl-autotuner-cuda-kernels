@@ -8,6 +8,7 @@ dependencies = [
     "sb3-contrib>=2.9.2",
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
+    "tensorboard>=2.22.0",
     "torch>=2.15.0",
 ]
 
