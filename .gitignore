@@ -11,3 +11,6 @@ data/pilot-v0
 
 # Python virtual environment (uv)
 .venv/
+
+# lightning talk slide deck + figures
+presentation/
