@@ -6,7 +6,7 @@
 
 Settings missing some of their seeds are skipped (curve, validation) or refused (test). test
 evaluates each method in build/ppo/final/ that has no results/test/ file yet, and skips the rest,
-so a method added later (e.g. ppo_neighbor_bits) never reruns the earlier ones.
+so a method added later (e.g. ppo_neighbor_bits, ppo_hybrid) never reruns the earlier ones.
 """
 
 import json
@@ -37,6 +37,8 @@ def load(phase, seeds):
 
 def method(runs):
     setting = runs[0]["setting"]
+    if setting.get("hybrid"):
+        return "ppo_hybrid"
     if setting.get("neighbor_bits"):
         return "ppo_neighbor_bits"
     return "ppo_counters" if setting["counters"] else "ppo_no_counters"
@@ -82,6 +84,7 @@ def test():
 
     from scripts.ppo.train_ppo import run_episode
     from scripts.tuning.gym_env import GymTuningEnv
+    from scripts.tuning.hybrid_env import shape_rankings
 
     groups = load("final", FINAL_SEEDS)
     by_method = defaultdict(list)
@@ -99,8 +102,10 @@ def test():
     table = load_table(ROOT / "data" / "full", allow_test=True)
     for m, (runs,) in by_method.items():
         setting, records = runs[0]["setting"], []
+        # the hybrid ranks the test shapes on all training shapes, like the portfolio baseline
+        rankings = shape_rankings(table, TRAIN_SHAPES, TEST_SHAPES) if setting.get("hybrid") else None
         env = GymTuningEnv(table, shapes=TEST_SHAPES, counters=setting["counters"], lam=setting["lam"],
-                           neighbor_bits=setting.get("neighbor_bits", False))
+                           neighbor_bits=setting.get("neighbor_bits", False), rankings=rankings)
         for r in sorted(runs, key=lambda r: FINAL_SEEDS.index(r["options"]["seed"])):
             model = MaskablePPO.load(r["dir"] / "model.zip", device="cpu")
             for shape in TEST_SHAPES:

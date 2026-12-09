@@ -28,9 +28,11 @@ BUDGET, B = 50, 10_000
 STYLE = {"ppo_counters": ("PPO, counters", "#257de0"), "ppo_no_counters": ("PPO, no counters", "#f47230"),
          "bayes_opt": ("Bayesian opt.", "#00b894"), "portfolio": ("Portfolio", "#f2a600"),
          "hill_climbing": ("Hill climbing", "#ee7fac"), "random_search": ("Random search", "#008a17"),
-         "ppo_neighbor_bits": ("PPO + neighbor bits", "#7a4fd6")}
+         "ppo_neighbor_bits": ("PPO + neighbor bits", "#7a4fd6"), "ppo_hybrid": ("PPO hybrid (jump)", "#c0392b"),
+         "portfolio_hill_climbing": ("Portfolio + hill climbing", "#8d6e63")}
 SUBSETS = ("all", "decode", "prefill")
-MAIN_PPO = ("ppo_counters", "ppo_no_counters")  # questions 1 and 2; later methods are extensions
+MAIN_PPO = ("ppo_counters", "ppo_no_counters")  # questions 1 and 2
+EXTENSIONS = ("ppo_neighbor_bits", "ppo_hybrid", "portfolio_hill_climbing")  # never in questions 1 and 2
 
 
 class Method:
@@ -157,7 +159,7 @@ def report(split, methods, shapes, masks):
         out.append("")
 
     ppo = [m for n, m in methods.items() if n in MAIN_PPO]
-    baselines = [m for n, m in methods.items() if not n.startswith("ppo")]
+    baselines = [m for n, m in methods.items() if not n.startswith("ppo") and n not in EXTENSIONS]
     if ppo and baselines:
         ours = max(ppo, key=lambda m: m.score.mean())
         out += ["## Question 2: PPO vs. the baselines\n",
@@ -165,18 +167,8 @@ def report(split, methods, shapes, masks):
                 "Cells: our approach − baseline [95% CI]; *beats* / *loses* when the interval excludes 0, else "
                 "*matches*. Fewer measurements and higher fractions are better.\n",
                 "| Baseline | Metric | " + " | ".join(SUBSETS) + " |", "|---|---|---|---|---|"]
-        metrics = [("Measurements to 90%", lambda m: m.n90.astype(float), True, False)] + \
-                  [(f"Best after {k}", lambda m, k=k: m.at(k), False, True) for k in (10, 25, 50)]
-        verdicts = {}
-        for base in baselines:
-            for label, arr, unit_median, higher in metrics:
-                cells = []
-                for subset in SUBSETS:
-                    (pa, sa), (pb, sb) = (m.estimate(arr(m), masks[subset], unit_median) for m in (ours, base))
-                    v = verdict(sa - sb, higher)
-                    verdicts[base.name, label, subset] = v
-                    cells.append(f"{fmt(pa - pb, sa - sb, 1 if unit_median else 3, '+')} *{v}*")
-                out.append(f"| {STYLE[base.name][0]} | {label} | " + " | ".join(cells) + " |")
+        rows, verdicts = comparison_rows(ours, baselines, masks)
+        out += rows
         get = lambda b, label, subset="all": verdicts.get((b, label, subset))
         tiers = [("Minimum: beats random search on measurements to 90%",
                   [get("random_search", "Measurements to 90%")], {"beats"}),
@@ -205,7 +197,35 @@ def report(split, methods, shapes, masks):
         for subset in SUBSETS:
             (pa, sa), (pb, sb) = (m.estimate(m.n90.astype(float), masks[subset], unit_median=True) for m in (bits, off))
             out.append(f"| {subset} | {pa:.2f} | {pb:.2f} | {fmt(pa - pb, sa - sb, 2, '+')} |")
+
+    hybrid = methods.get("ppo_hybrid")
+    others = [methods[n] for n in ("portfolio_hill_climbing", "portfolio", "ppo_neighbor_bits") if n in methods]
+    if hybrid and others:
+        out += ["\n## Extension: portfolio-jump hybrid (added after the main evaluation)\n",
+                "PPO hybrid (neighbor-bits state plus a JUMP action to the next unmeasured portfolio candidate) "
+                "vs. its non-learned control (portfolio + hill climbing), the portfolio, and PPO + neighbor bits. "
+                "Cells: hybrid − other [95% CI]; *beats* / *loses* when the interval excludes 0, else *matches*.\n",
+                "| Compared with | Metric | " + " | ".join(SUBSETS) + " |", "|---|---|---|---|---|"]
+        out += comparison_rows(hybrid, others, masks, with_score=True)[0]
     return "\n".join(out) + "\n"
+
+
+def comparison_rows(ours, others, masks, with_score=False):
+    """Table rows of ours − other per metric and subset, and {(other, metric, subset): verdict}."""
+    metrics = ([("Primary score", lambda m: m.score, False, True)] if with_score else []) + \
+              [("Measurements to 90%", lambda m: m.n90.astype(float), True, False)] + \
+              [(f"Best after {k}", lambda m, k=k: m.at(k), False, True) for k in (10, 25, 50)]
+    rows, verdicts = [], {}
+    for other in others:
+        for label, arr, unit_median, higher in metrics:
+            cells = []
+            for subset in SUBSETS:
+                (pa, sa), (pb, sb) = (m.estimate(arr(m), masks[subset], unit_median) for m in (ours, other))
+                v = verdict(sa - sb, higher)
+                verdicts[other.name, label, subset] = v
+                cells.append(f"{fmt(pa - pb, sa - sb, 1 if unit_median else 3, '+')} *{v}*")
+            rows.append(f"| {STYLE[other.name][0]} | {label} | " + " | ".join(cells) + " |")
+    return rows, verdicts
 
 
 def mann_whitney_rows(a_method, b_method, masks):

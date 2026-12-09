@@ -67,6 +67,22 @@ class TestTrainPPO(unittest.TestCase):
                                         "neighbor_bits": True})
         self.assertEqual(len(r["runs"]), 1)
 
+    def test_hybrid(self):
+        # the full table: each training shape ranks on the other training shapes with its M
+        train = ["1x1536x512", "512x1536x512", "1x3840x1280", "512x3840x1280"]
+        out = quiet(main, "--table", "full", "--timesteps", "128", "--net-arch", "8", "--lam", "0.003",
+                    "--no-counters", "--neighbor-bits", "--hybrid", "--train-shapes", *train,
+                    "--eval-shapes", "1x3072x1024", "--out", str(self.out))
+        r = json.loads((out / "results.json").read_text())
+        self.assertEqual(r["setting"], {"counters": False, "lam": 0.003, "net_arch": [8], "timesteps": 128,
+                                        "neighbor_bits": True, "hybrid": True})
+        self.assertEqual(r["runs"][0]["configs"][0], "64x64x8 4x4 v0 p0 st1 s1")
+        base = ["--timesteps", "64", "--out", str(self.out / "x")]
+        self.assertIn("--hybrid needs", error_of(*base, "--no-counters", "--hybrid"))
+        self.assertIn("--hybrid needs", error_of(*base, "--neighbor-bits", "--hybrid"))
+        # the pilot table has one decode shape: no other training shape to rank it on
+        self.assertIn("--hybrid: no other training shape", error_of(*base, "--no-counters", "--neighbor-bits", "--hybrid"))
+
     def test_no_eval_shapes(self):
         out = quiet(main, "--timesteps", "64", "--eval-shapes", "--train-shapes", DECODE, "--out", str(self.out))
         r = json.loads((out / "results.json").read_text())
@@ -128,8 +144,23 @@ class TestLaunchPlan(unittest.TestCase):
                            "--lam", "0.003", "--net-arch", "64", "64")[0]
         self.assertEqual(out.parent.name, "nocounters-bits-lam0.003-net64x64-t1000")
 
+    def test_hybrid(self):
+        runs = self.plan("grid", "--timesteps", "1000", "--counters", "off", "--hybrid")
+        self.assertEqual(len(runs), 5 * 2 * len(TUNING_SEEDS))
+        out, argv = runs[0]
+        self.assertEqual(out.parent.name, "nocounters-bits-hybrid-lam0-net256x256-t1000")
+        self.assertIn("--neighbor-bits", argv)
+        self.assertIn("--hybrid", argv)
+
+    def test_methods(self):
+        from scripts.ppo.collect import method
+        m = lambda **setting: method([{"setting": {"counters": False} | setting}])
+        self.assertEqual((m(), m(counters=True), m(neighbor_bits=True), m(neighbor_bits=True, hybrid=True)),
+                         ("ppo_no_counters", "ppo_counters", "ppo_neighbor_bits", "ppo_hybrid"))
+
     def test_bad_arguments(self):
         for argv in (["final", "--timesteps", "1"],
+                     ["grid", "--timesteps", "1", "--hybrid"],  # needs counters off
                      ["grid", "--timesteps", "1", "--neighbor-bits"],  # needs counters off
                      ["grid", "--timesteps", "1", "--counters", "on", "--neighbor-bits"],
                      ["final", "--timesteps", "1", "--lam", "0", "--net-arch", "64"],  # counters both

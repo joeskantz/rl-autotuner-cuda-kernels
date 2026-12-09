@@ -27,6 +27,7 @@ from stable_baselines3.common.logger import configure
 from scripts.common.provenance import provenance
 from scripts.common.shapes import TEST_SHAPES, Shape
 from scripts.tuning.gym_env import GymTuningEnv
+from scripts.tuning.hybrid_env import shape_rankings
 from scripts.tuning.results import run_record, score_session
 from scripts.tuning.table import ROOT, load_table
 
@@ -92,6 +93,8 @@ def parse_args(argv):
     p.add_argument("--counters", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--neighbor-bits", action="store_true",
                    help="add to the state, per move, whether its config was already measured")
+    p.add_argument("--hybrid", action="store_true",
+                   help="portfolio-jump hybrid: adds the JUMP action (needs --no-counters --neighbor-bits)")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--timesteps", type=int, default=200_000)
     p.add_argument("--lam", type=float, default=0.01)
@@ -119,8 +122,14 @@ def main(argv=None):
                 p.error(f"{flag}: {s} is not in data/{args.table}")
     if args.eval_every and not evaluate:
         p.error("--eval-every needs eval shapes")
+    if args.hybrid and (args.counters or not args.neighbor_bits):
+        p.error("--hybrid needs --no-counters --neighbor-bits (TUNING_SPEC.md, \"Extensions\")")
+    try:  # the hybrid's rankings: each training shape leaves itself out (hybrid_env.py)
+        rankings = shape_rankings(table, train, train + evaluate) if args.hybrid else None
+    except ValueError as e:
+        p.error(f"--hybrid: {e}")
     out = (args.out or ROOT / "build" / "ppo" / f"{args.table}-{'counters' if args.counters else 'nocounters'}"
-           f"{'-bits' if args.neighbor_bits else ''}-s{args.seed}").resolve()
+           f"{'-bits' if args.neighbor_bits else ''}{'-hybrid' if args.hybrid else ''}-s{args.seed}").resolve()
     if (out / "results.json").exists() and not args.force:
         p.error(f"{out} already has results.json (--force to overwrite)")
     out.mkdir(parents=True, exist_ok=True)
@@ -129,12 +138,13 @@ def main(argv=None):
         "options": vars(args) | {"train_shapes": [str(s) for s in train],
                                  "eval_shapes": [str(s) for s in evaluate], "out": str(out)},
         "setting": {"counters": args.counters, "lam": args.lam, "net_arch": args.net_arch,
-                    "timesteps": args.timesteps} | ({"neighbor_bits": True} if args.neighbor_bits else {}),
+                    "timesteps": args.timesteps} | ({"neighbor_bits": True} if args.neighbor_bits else {})
+                   | ({"hybrid": True} if args.hybrid else {}),
         "provenance": provenance(ROOT, PACKAGES),  # recorded before training: the code that ran
         "table": {k: table.meta.get(k) for k in ("git_commit", "date")} | {"path": str(table.path)},
     }
 
-    env_kwargs = dict(counters=args.counters, lam=args.lam, neighbor_bits=args.neighbor_bits)
+    env_kwargs = dict(counters=args.counters, lam=args.lam, neighbor_bits=args.neighbor_bits, rankings=rankings)
     vec = make_vec_env(lambda: GymTuningEnv(table, shapes=train, **env_kwargs), seed=args.seed)
     model = MaskablePPO("MlpPolicy", vec, seed=args.seed, device="cpu", verbose=0,
                         policy_kwargs={"net_arch": args.net_arch})

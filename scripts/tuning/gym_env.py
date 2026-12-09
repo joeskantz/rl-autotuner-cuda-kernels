@@ -15,15 +15,17 @@ import numpy as np
 from gymnasium import spaces
 
 from scripts.tuning.env import TuningEnv
+from scripts.tuning.hybrid_env import HybridTuningEnv
 
 
 class GymTuningEnv(gym.Env):
     metadata = {"render_modes": []}
 
-    def __init__(self, table, **kwargs):
+    def __init__(self, table, rankings=None, **kwargs):
         """kwargs go to TuningEnv: budget, counters, lam, shapes, start, max_steps, seed,
-        neighbor_bits."""
-        self.inner = TuningEnv(table, **kwargs)
+        neighbor_bits. With rankings ({shape: candidates}), the env is the portfolio-jump
+        hybrid (hybrid_env.py)."""
+        self.inner = TuningEnv(table, **kwargs) if rankings is None else HybridTuningEnv(table, rankings, **kwargs)
         self.observation_space = spaces.Box(-np.inf, np.inf, (self.inner.observation_size,), np.float32)
         self.action_space = spaces.Discrete(self.inner.num_actions)
 
