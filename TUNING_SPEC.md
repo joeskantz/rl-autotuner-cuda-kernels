@@ -257,3 +257,26 @@ After initialization, each measurement maximizes expected improvement over the b
 #### Portfolio
 
 Run `uv run python -m scripts.baselines.portfolio` to build the decode and prefill rankings on the 20 tuning-training shapes and write ten deterministic runs to `results/validation/portfolio.json`. Exact ties on both target hits and mean fraction of best use ascending config tuple order. Each run measures the default start once, then the first 49 other configs in its ranking. Use `--split test` at final evaluation to rebuild the rankings on all 30 training shapes.
+
+## Extensions (added after the main evaluation)
+
+Two PPO variants added on 2026-12-09, after the main test evaluation (`results/evaluation/test/`, commit `1ae0c8e`). They are reported separately from questions 1 and 2, as experiments added later. The test shapes were already used once by every main method, so these rules keep the extensions from being shaped by test results:
+
+- **Motivation from validation only.** The validation results already showed the portfolio ahead of PPO (0.951 vs. 0.921), and PPO stopping after ~9 measurements.
+- **Same protocol** as the main PPO runs (rules 1–11 above): budget 50, `DEFAULT_START` as measurement 1, the λ × network grid on the tuning seeds and validation shapes, selection by primary score, 30 final seeds trained on all 30 training shapes, 500k timesteps (from the main learning curve; not rerun).
+- **Counters off only.** Counters made no difference (question 1), and counters off was the better condition.
+- **Test last.** Both extensions' settings are chosen on validation before either runs on the test shapes. Then each runs on test once (`collect test` skips methods that already have a test file).
+
+### Extension 1: neighbor bits (`ppo_neighbor_bits`)
+
+The no-counters state plus 16 values: for each move action, 1 if the config it leads to was already measured in this episode (moving there is a free cache hit), else 0 (`TuningEnv(neighbor_bits=True)`, `train_ppo.py --neighbor-bits`). It tests whether PPO is held back by missing memory within an episode (the state doesn't say which moves are free), a cheap stand-in for a recurrent policy. Compared with `ppo_no_counters` by Mann–Whitney U on per-agent primary scores, as in question 1 (`evaluate.py`, "Extension: neighbor bits").
+
+### Extension 2: portfolio-jump hybrid (planned)
+
+Fixed before extension 1's validation results, so they can't influence it:
+
+- Actions: the 17 above plus **JUMP**, which measures the next portfolio candidate not yet measured this episode (masked once the list runs out). Local moves continue from wherever the agent is.
+- State: extension 1's (neighbor bits included whatever their result).
+- Rankings: `build_rankings` on the method's training shapes. During training, each training shape's ranking leaves out the shapes of its own width, so the first candidates are never that shape's own winners.
+- **No fallback:** when the agent stops, the run ends (as for PPO); the remaining budget isn't filled in afterwards.
+- Control (no learning): the portfolio's first 5 candidates, then steepest-ascent hill climbing from the best (measure every one-move neighbor, move to the best, stop when none improves). It has no portfolio tail either. Scored 0.958 on validation in a preliminary analysis, against 0.951 for the portfolio. The hybrid shows that PPO adds something only if it beats this control.

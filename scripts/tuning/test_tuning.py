@@ -144,6 +144,39 @@ class TestEnv(unittest.TestCase):
             self.assertEqual(info["used"], 1)  # the start config is measured
             self.assertTrue(all(math.isfinite(x) for x in obs))
 
+    def test_neighbor_bits(self):
+        env = TuningEnv(TABLE, counters=False, neighbor_bits=True, seed=0)
+        obs, _ = env.reset(shape=DECODE)
+        names = env.observation_names()
+        self.assertEqual((len(obs), env.observation_size), (25 + 16, 25 + 16))
+        self.assertEqual(names[25:27], ["seen_BM+", "seen_BM-"])
+        self.assertEqual(names[-1], "seen_PAD_toggle")
+        self.assertEqual(obs[25:], [0.0] * 16)  # only the start config is measured
+        up, down = ACTIONS.index(("SPLITK", +1)), ACTIONS.index(("SPLITK", -1))
+        bit = lambda obs, a: obs[25 + a]
+        obs, *_ = env.step(up)  # SPLITK 1 -> 2: stepping back down leads to the measured start
+        self.assertEqual(bit(obs, down), 1.0)
+        self.assertEqual(sum(obs[25:]), 1.0)
+        obs, *_ = env.step(down)  # back at the start (cache hit): SPLITK+ now leads to a measured config
+        self.assertEqual(bit(obs, up), 1.0)
+        self.assertEqual(sum(obs[25:]), 1.0)
+        # 0 past the end of a value list; the first 25 values are those of the plain state
+        env.reset(shape=DECODE, start=DEFAULT_START._replace(SPLITK=8))
+        obs = env._observation()
+        self.assertEqual(bit(obs, up), 0.0)
+        self.assertEqual(obs[:25], TuningEnv(TABLE, counters=False, seed=0).reset(
+            shape=DECODE, start=DEFAULT_START._replace(SPLITK=8))[0])
+        # along a random walk, each bit says whether its move leads to a config measured so far
+        rng = random.Random(0)
+        obs, _ = env.reset(shape=DECODE)
+        for _ in range(40):
+            measured = set(env.session.trace)
+            self.assertEqual(obs[25:], [float(apply(env.config, a) in measured) for a in range(STOP)])
+            a = rng.choice([a for a, ok in enumerate(env.action_mask()) if ok and a != STOP])
+            obs, _, term, trunc, _ = env.step(a)
+            if term or trunc:
+                break
+
     def test_observations_roughly_in_unit_range(self):
         env = TuningEnv(TABLE, seed=0)
         for shape in TABLE.shapes():

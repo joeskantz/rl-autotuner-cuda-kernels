@@ -19,7 +19,8 @@ from pathlib import Path
 from scripts.common.provenance import provenance
 from scripts.tuning.table import ROOT
 
-METHODS = ("random_search", "hill_climbing", "bayes_opt", "portfolio", "ppo_counters", "ppo_no_counters")
+METHODS = ("random_search", "hill_climbing", "bayes_opt", "portfolio", "ppo_counters", "ppo_no_counters",
+           "ppo_neighbor_bits")  # the last was added after the main evaluation (TUNING_SPEC.md, "Extensions")
 SPLITS = ("validation", "test")  # validation: tuning seeds; test: final seeds
 
 

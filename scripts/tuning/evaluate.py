@@ -4,7 +4,8 @@
   uv run python -m scripts.tuning.evaluate validation   # results/validation/: each method's best setting
 
 Writes results/evaluation/<split>/summary.md (also printed) and curves.png. Methods without a
-results file are left out, so rerun it as files arrive.
+results file are left out, so rerun it as files arrive. Methods added after the main evaluation
+(TUNING_SPEC.md, "Extensions") get their own sections and never change questions 1 and 2.
 
 A unit is a PPO agent or a baseline seed; each has one run per shape. Bootstrap intervals
 resample PPO agents, or baseline runs within each shape; the portfolio is deterministic.
@@ -26,8 +27,10 @@ BUDGET, B = 50, 10_000
 # Fixed per method (color follows the method, not its rank)
 STYLE = {"ppo_counters": ("PPO, counters", "#257de0"), "ppo_no_counters": ("PPO, no counters", "#f47230"),
          "bayes_opt": ("Bayesian opt.", "#00b894"), "portfolio": ("Portfolio", "#f2a600"),
-         "hill_climbing": ("Hill climbing", "#ee7fac"), "random_search": ("Random search", "#008a17")}
+         "hill_climbing": ("Hill climbing", "#ee7fac"), "random_search": ("Random search", "#008a17"),
+         "ppo_neighbor_bits": ("PPO + neighbor bits", "#7a4fd6")}
 SUBSETS = ("all", "decode", "prefill")
+MAIN_PPO = ("ppo_counters", "ppo_no_counters")  # questions 1 and 2; later methods are extensions
 
 
 class Method:
@@ -143,15 +146,7 @@ def report(split, methods, shapes, masks):
                 "the chance a counters-on agent beats a counters-off agent. Decode and prefill are secondary "
                 "(Holm–Bonferroni).\n",
                 "| Shapes | Mean score on − off | U | Effect size | p | p (Holm) |", "|---|---|---|---|---|---|"]
-        tests = []
-        for subset in SUBSETS:
-            a, b = on.score[:, masks[subset]].mean(1), off.score[:, masks[subset]].mean(1)
-            u, p = mannwhitneyu(a, b, alternative="two-sided")
-            diff = on.estimate(on.score, masks[subset])[1] - off.estimate(off.score, masks[subset])[1]
-            tests.append((subset, fmt(a.mean() - b.mean(), diff, 4), u, u / (len(a) * len(b)), p))
-        adjusted = [None] + holm([t[4] for t in tests[1:]])
-        for (subset, d, u, eff, p), padj in zip(tests, adjusted):
-            out.append(f"| {subset} | {d} | {u:.0f} | {eff:.3f} | {p:.4f} | {'–' if padj is None else f'{padj:.4f}'} |")
+        out += mann_whitney_rows(on, off, masks)
         out += ["", "Proposal criterion: counters-on measurements to 90% ≤ 0.75 × counters-off.\n",
                 "| Shapes | Counters on | Counters off | Ratio | Met? |", "|---|---|---|---|---|"]
         for subset in SUBSETS:
@@ -161,7 +156,7 @@ def report(split, methods, shapes, masks):
             out.append(f"| {subset} | {pa:.2f} | {pb:.2f} | {pa / pb:.3f} [{lo:.3f}, {hi:.3f}] | {met} |")
         out.append("")
 
-    ppo = [m for n, m in methods.items() if n.startswith("ppo")]
+    ppo = [m for n, m in methods.items() if n in MAIN_PPO]
     baselines = [m for n, m in methods.items() if not n.startswith("ppo")]
     if ppo and baselines:
         ours = max(ppo, key=lambda m: m.score.mean())
@@ -196,7 +191,35 @@ def report(split, methods, shapes, masks):
         if get("bayes_opt", "Best after 10", "decode"):
             out.append(f"\nStrong tier on decode shapes: after 10 *{get('bayes_opt', 'Best after 10', 'decode')}*, "
                        f"after 25 *{get('bayes_opt', 'Best after 25', 'decode')}*.")
+
+    bits = methods.get("ppo_neighbor_bits")
+    if bits and off:
+        out += ["\n## Extension: neighbor bits (added after the main evaluation)\n",
+                "PPO + neighbor bits vs. PPO, no counters: the same state plus, for each move, whether its config "
+                "was already measured. Mann–Whitney U (two-sided) on per-agent primary scores; effect size: the "
+                "chance a neighbor-bits agent beats a no-counters agent. Decode and prefill are secondary "
+                "(Holm–Bonferroni).\n",
+                "| Shapes | Mean score bits − no bits | U | Effect size | p | p (Holm) |", "|---|---|---|---|---|---|"]
+        out += mann_whitney_rows(bits, off, masks)
+        out += ["", "| Shapes | Measurements to 90%, bits | no bits | Difference |", "|---|---|---|---|"]
+        for subset in SUBSETS:
+            (pa, sa), (pb, sb) = (m.estimate(m.n90.astype(float), masks[subset], unit_median=True) for m in (bits, off))
+            out.append(f"| {subset} | {pa:.2f} | {pb:.2f} | {fmt(pa - pb, sa - sb, 2, '+')} |")
     return "\n".join(out) + "\n"
+
+
+def mann_whitney_rows(a_method, b_method, masks):
+    """Table rows: per-agent primary scores of a vs. b, all shapes, then decode and prefill (Holm)."""
+    tests, rows = [], []
+    for subset in SUBSETS:
+        a, b = a_method.score[:, masks[subset]].mean(1), b_method.score[:, masks[subset]].mean(1)
+        u, p = mannwhitneyu(a, b, alternative="two-sided")
+        diff = a_method.estimate(a_method.score, masks[subset])[1] - b_method.estimate(b_method.score, masks[subset])[1]
+        tests.append((subset, fmt(a.mean() - b.mean(), diff, 4), u, u / (len(a) * len(b)), p))
+    adjusted = [None] + holm([t[4] for t in tests[1:]])
+    for (subset, d, u, eff, p), padj in zip(tests, adjusted):
+        rows.append(f"| {subset} | {d} | {u:.0f} | {eff:.3f} | {p:.4f} | {'–' if padj is None else f'{padj:.4f}'} |")
+    return rows
 
 
 def plot(methods, masks, path):

@@ -2,9 +2,11 @@
 
   uv run python -m scripts.ppo.collect curve        # validation score vs. timesteps, over seeds
   uv run python -m scripts.ppo.collect validation   # results/validation/ppo_*.json and the ranking
-  uv run python -m scripts.ppo.collect test         # final models on the test shapes: run once
+  uv run python -m scripts.ppo.collect test         # final models on the test shapes: once per method
 
-Settings missing some of their seeds are skipped (curve, validation) or refused (test).
+Settings missing some of their seeds are skipped (curve, validation) or refused (test). test
+evaluates each method in build/ppo/final/ that has no results/test/ file yet, and skips the rest,
+so a method added later (e.g. ppo_neighbor_bits) never reruns the earlier ones.
 """
 
 import json
@@ -15,7 +17,7 @@ from collections import defaultdict
 from scripts.common.seeds import FINAL_SEEDS, TUNING_SEEDS
 from scripts.common.shapes import TEST_SHAPES, TRAIN_SHAPES
 from scripts.ppo.train_ppo import PACKAGES
-from scripts.tuning.results import primary_score, run_record, write_results
+from scripts.tuning.results import primary_score, read_results, run_record, write_results
 from scripts.tuning.table import ROOT, load_table
 
 SHAPES = {str(s): s for s in TRAIN_SHAPES + TEST_SHAPES}
@@ -34,7 +36,10 @@ def load(phase, seeds):
 
 
 def method(runs):
-    return "ppo_counters" if runs[0]["setting"]["counters"] else "ppo_no_counters"
+    setting = runs[0]["setting"]
+    if setting.get("neighbor_bits"):
+        return "ppo_neighbor_bits"
+    return "ppo_counters" if setting["counters"] else "ppo_no_counters"
 
 
 def score(record, table):
@@ -54,17 +59,22 @@ def curve():
 
 def validation():
     table = load_table(ROOT / "data" / "full")
-    rows = []
+    rows, written = [], 0
     for name, runs in load("grid", TUNING_SEEDS).items():
         records = [rec for r in runs for rec in r["runs"]]
-        write_results(ROOT / "results" / "validation" / f"ppo_{name}.json", method(runs), "validation",
-                      records, setting=runs[0]["setting"], packages=PACKAGES, force=True)
+        path = ROOT / "results" / "validation" / f"ppo_{name}.json"
+        # Rewrite only if the runs changed: rewriting stamps a new date and commit in the provenance
+        if not path.exists() or read_results(path)["runs"] != records:
+            write_results(path, method(runs), "validation", records, setting=runs[0]["setting"],
+                          packages=PACKAGES, force=True)
+            written += 1
         by_m = [statistics.mean(score(r, table) for r in records if SHAPES[r["shape"]].M == M) for M in (1, 512)]
         rows.append((method(runs), statistics.mean(score(r, table) for r in records), *by_m, name))
     print(f"{'setting':40s} {'score':>7s} {'decode':>7s} {'prefill':>7s}")
     for _, mean, decode, prefill, name in sorted(rows, reverse=True):
         print(f"{name:40s} {mean:7.4f} {decode:7.4f} {prefill:7.4f}")
-    print(f"wrote {len(rows)} files to results/validation/; pick the best per condition")
+    print(f"{len(rows)} settings, {written} files written to results/validation/ (the rest unchanged); "
+          f"pick the best per method")
 
 
 def test():
@@ -77,15 +87,20 @@ def test():
     by_method = defaultdict(list)
     for runs in groups.values():
         by_method[method(runs)].append(runs)
-    if sorted(by_method) != ["ppo_counters", "ppo_no_counters"] or any(len(v) > 1 for v in by_method.values()):
-        sys.exit(f"need one complete setting per condition in build/ppo/final/, have: {sorted(groups)}")
     paths = {m: ROOT / "results" / "test" / f"{m}.json" for m in by_method}
-    if any(p.exists() for p in paths.values()):
-        sys.exit("results/test/ppo_*.json exist: the test shapes are evaluated once")
+    for m in sorted(by_method):
+        if paths[m].exists():
+            print(f"skipping {m}: {paths[m]} exists (the test shapes are evaluated once per method)")
+            del by_method[m]
+    if not by_method:
+        sys.exit("nothing to evaluate")
+    if any(len(v) > 1 for v in by_method.values()):
+        sys.exit(f"need one complete setting per method in build/ppo/final/, have: {sorted(groups)}")
     table = load_table(ROOT / "data" / "full", allow_test=True)
     for m, (runs,) in by_method.items():
         setting, records = runs[0]["setting"], []
-        env = GymTuningEnv(table, shapes=TEST_SHAPES, counters=setting["counters"], lam=setting["lam"])
+        env = GymTuningEnv(table, shapes=TEST_SHAPES, counters=setting["counters"], lam=setting["lam"],
+                           neighbor_bits=setting.get("neighbor_bits", False))
         for r in sorted(runs, key=lambda r: FINAL_SEEDS.index(r["options"]["seed"])):
             model = MaskablePPO.load(r["dir"] / "model.zip", device="cpu")
             for shape in TEST_SHAPES:

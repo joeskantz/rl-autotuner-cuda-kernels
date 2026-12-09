@@ -59,6 +59,14 @@ class TestTrainPPO(unittest.TestCase):
         self.assertEqual(len(rec["history"]), len(rec["configs"]))
         self.assertAlmostEqual(r["score"], r["curve"][-1]["score"])  # same final policy
 
+    def test_neighbor_bits(self):
+        out = quiet(main, "--timesteps", "128", "--net-arch", "8", "--lam", "0.003", "--no-counters",
+                    "--neighbor-bits", "--train-shapes", DECODE, "--eval-shapes", PREFILL_B, "--out", str(self.out))
+        r = json.loads((out / "results.json").read_text())
+        self.assertEqual(r["setting"], {"counters": False, "lam": 0.003, "net_arch": [8], "timesteps": 128,
+                                        "neighbor_bits": True})
+        self.assertEqual(len(r["runs"]), 1)
+
     def test_no_eval_shapes(self):
         out = quiet(main, "--timesteps", "64", "--eval-shapes", "--train-shapes", DECODE, "--out", str(self.out))
         r = json.loads((out / "results.json").read_text())
@@ -109,8 +117,21 @@ class TestLaunchPlan(unittest.TestCase):
         self.assertEqual(values(argv, "--eval-shapes"), [])
         self.assertNotIn("--eval-every", argv)
 
+    def test_neighbor_bits(self):
+        runs = self.plan("grid", "--timesteps", "1000", "--counters", "off", "--neighbor-bits")
+        self.assertEqual(len(runs), 5 * 2 * len(TUNING_SEEDS))  # λ × network × seed, counters off only
+        out, argv = runs[0]
+        self.assertEqual(out.relative_to(launch.ROOT).parts[-3:], ("grid", "nocounters-bits-lam0-net256x256-t1000", "s100"))
+        self.assertIn("--neighbor-bits", argv)
+        self.assertNotIn("--neighbor-bits", self.plan("grid", "--timesteps", "1000")[0][1])
+        out, _ = self.plan("final", "--timesteps", "1000", "--counters", "off", "--neighbor-bits",
+                           "--lam", "0.003", "--net-arch", "64", "64")[0]
+        self.assertEqual(out.parent.name, "nocounters-bits-lam0.003-net64x64-t1000")
+
     def test_bad_arguments(self):
         for argv in (["final", "--timesteps", "1"],
+                     ["grid", "--timesteps", "1", "--neighbor-bits"],  # needs counters off
+                     ["grid", "--timesteps", "1", "--counters", "on", "--neighbor-bits"],
                      ["final", "--timesteps", "1", "--lam", "0", "--net-arch", "64"],  # counters both
                      ["grid", "--timesteps", "1", "--lam", "0.01"]):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):

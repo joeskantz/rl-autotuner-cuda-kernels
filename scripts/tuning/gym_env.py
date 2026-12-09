@@ -21,7 +21,8 @@ class GymTuningEnv(gym.Env):
     metadata = {"render_modes": []}
 
     def __init__(self, table, **kwargs):
-        """kwargs go to TuningEnv: budget, counters, lam, shapes, start, max_steps, seed."""
+        """kwargs go to TuningEnv: budget, counters, lam, shapes, start, max_steps, seed,
+        neighbor_bits."""
         self.inner = TuningEnv(table, **kwargs)
         self.observation_space = spaces.Box(-np.inf, np.inf, (self.inner.observation_size,), np.float32)
         self.action_space = spaces.Discrete(self.inner.num_actions)

@@ -31,6 +31,8 @@ Observation (a list of floats; layout in observation_names()), each scaled to ro
   gflops:           log2 GFLOP/s / 16, of the current config and of the best so far
   remaining:        measurements left / budget
   counters:         (counters=True only) the current config's ncu counters, see counter_feature
+  neighbor bits:    (neighbor_bits=True only) for each move action (the 16 before STOP), 1 if the
+                    config it leads to was already measured this episode (a free cache hit), else 0
 """
 
 import math
@@ -88,10 +90,11 @@ def config_features(config):
 
 class TuningEnv:
     def __init__(self, table, budget=50, counters=True, lam=0.01, shapes=None,
-                 start=DEFAULT_START, max_steps=None, seed=None):
+                 start=DEFAULT_START, max_steps=None, seed=None, neighbor_bits=False):
         self.table = table
         self.budget = budget
         self.counters = counters
+        self.neighbor_bits = neighbor_bits
         self.lam = lam                      # may be changed between episodes (lam schedule)
         self.shapes = list(shapes) if shapes is not None else table.shapes()
         self.start = start
@@ -115,6 +118,8 @@ class TuningEnv:
         names += ["log_gflops", "log_best_gflops", "remaining"]
         if self.counters:
             names += list(self.table.counter_names)
+        if self.neighbor_bits:
+            names += [f"seen_{action_name(a).replace(' ', '_')}" for a in range(STOP)]
         return names
 
     @property
@@ -181,4 +186,6 @@ class TuningEnv:
                 s.remaining / self.budget]
         if self.counters:
             obs += [counter_feature(n, self.current.counters[n]) for n in self.table.counter_names]
+        if self.neighbor_bits:  # apply() gives None past the end of a value list: never in the cache
+            obs += [float(apply(self.config, a) in s.cache) for a in range(STOP)]
         return obs

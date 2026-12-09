@@ -90,6 +90,8 @@ def parse_args(argv):
     p.add_argument("--eval-shapes", nargs="*", type=parse_shape, metavar="MxNxK",
                    help="default: the training shapes; none: no evaluation")
     p.add_argument("--counters", action=argparse.BooleanOptionalAction, default=True)
+    p.add_argument("--neighbor-bits", action="store_true",
+                   help="add to the state, per move, whether its config was already measured")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--timesteps", type=int, default=200_000)
     p.add_argument("--lam", type=float, default=0.01)
@@ -117,8 +119,8 @@ def main(argv=None):
                 p.error(f"{flag}: {s} is not in data/{args.table}")
     if args.eval_every and not evaluate:
         p.error("--eval-every needs eval shapes")
-    out = (args.out or ROOT / "build" / "ppo" /
-           f"{args.table}-{'counters' if args.counters else 'nocounters'}-s{args.seed}").resolve()
+    out = (args.out or ROOT / "build" / "ppo" / f"{args.table}-{'counters' if args.counters else 'nocounters'}"
+           f"{'-bits' if args.neighbor_bits else ''}-s{args.seed}").resolve()
     if (out / "results.json").exists() and not args.force:
         p.error(f"{out} already has results.json (--force to overwrite)")
     out.mkdir(parents=True, exist_ok=True)
@@ -127,12 +129,12 @@ def main(argv=None):
         "options": vars(args) | {"train_shapes": [str(s) for s in train],
                                  "eval_shapes": [str(s) for s in evaluate], "out": str(out)},
         "setting": {"counters": args.counters, "lam": args.lam, "net_arch": args.net_arch,
-                    "timesteps": args.timesteps},
+                    "timesteps": args.timesteps} | ({"neighbor_bits": True} if args.neighbor_bits else {}),
         "provenance": provenance(ROOT, PACKAGES),  # recorded before training: the code that ran
         "table": {k: table.meta.get(k) for k in ("git_commit", "date")} | {"path": str(table.path)},
     }
 
-    env_kwargs = dict(counters=args.counters, lam=args.lam)
+    env_kwargs = dict(counters=args.counters, lam=args.lam, neighbor_bits=args.neighbor_bits)
     vec = make_vec_env(lambda: GymTuningEnv(table, shapes=train, **env_kwargs), seed=args.seed)
     model = MaskablePPO("MlpPolicy", vec, seed=args.seed, device="cpu", verbose=0,
                         policy_kwargs={"net_arch": args.net_arch})

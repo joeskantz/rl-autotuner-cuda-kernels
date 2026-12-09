@@ -169,4 +169,15 @@ uv run python -m scripts.tuning.evaluate validation   # each method's best valid
 
 Writes `results/evaluation/<split>/summary.md` (summary tables with bootstrap CIs, per-shape table, question 1 tests, question 2 comparisons and proposal tiers) and `curves.png`.
 
+## 11. Extensions (added after the main evaluation)
+
+Rules in [TUNING_SPEC.md](../TUNING_SPEC.md), "Extensions". Neighbor bits (counters off only):
+
+```bash
+uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --neighbor-bits   # 50 runs
+uv run python -m scripts.ppo.collect validation      # adds results/validation/ppo_nocounters-bits-*.json
+uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --neighbor-bits --lam <λ> --net-arch <units>
+uv run python -m scripts.ppo.collect test            # only once both extensions' settings are chosen
+```
+
 `results/` already holds the committed outputs of steps 8–10. The baseline scripts and `collect test` refuse to overwrite existing results files, so to reproduce into this checkout, delete them first (or pass `--out-dir` to the baseline scripts).

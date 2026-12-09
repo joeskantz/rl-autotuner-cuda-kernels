@@ -3,12 +3,15 @@
   uv run python -m scripts.ppo.launch curve --timesteps 3000000
   uv run python -m scripts.ppo.launch grid --timesteps 1000000
   uv run python -m scripts.ppo.launch final --timesteps 1000000 --counters on --lam 0.01 --net-arch 64 64
+  uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --neighbor-bits
 
 curve (the default setting, to choose the timesteps) and grid (λ × network) train on
 TUNE_TRAIN_SHAPES with the tuning seeds and score VAL_SHAPES every 100k steps, for both
 conditions unless --counters says otherwise. final trains one setting on TRAIN_SHAPES with the
-final seeds, without evaluation. Runs go to build/ppo/<phase>/<setting>/s<seed>/ (output in
-log.txt); finished runs are skipped, so a stopped launch resumes.
+final seeds, without evaluation. --neighbor-bits (counters off only) adds the neighbor bits to the
+state (env.py): a separate method with its own grid and final setting. Runs go to
+build/ppo/<phase>/<setting>/s<seed>/ (output in log.txt); finished runs are skipped, so a
+stopped launch resumes.
 """
 
 import argparse
@@ -29,8 +32,9 @@ NETS = ((64, 64), (256, 256))
 EVAL_EVERY = 100_000
 
 
-def setting_name(counters, lam, net, timesteps):
-    return f"{'counters' if counters else 'nocounters'}-lam{lam:g}-net{'x'.join(map(str, net))}-t{timesteps}"
+def setting_name(counters, lam, net, timesteps, neighbor_bits=False):
+    return (f"{'counters' if counters else 'nocounters'}{'-bits' if neighbor_bits else ''}"
+            f"-lam{lam:g}-net{'x'.join(map(str, net))}-t{timesteps}")
 
 
 def plan(args):
@@ -43,10 +47,12 @@ def plan(args):
     conditions = {"on": [True], "off": [False], "both": [True, False]}[args.counters]
     runs = []
     for (lam, net), counters, seed in itertools.product(sorted(settings, key=lambda s: -sum(s[1])), conditions, seeds):
-        out = ROOT / "build" / "ppo" / args.phase / setting_name(counters, lam, net, args.timesteps) / f"s{seed}"
+        name = setting_name(counters, lam, net, args.timesteps, args.neighbor_bits)
+        out = ROOT / "build" / "ppo" / args.phase / name / f"s{seed}"
         argv = ["--table", "full", "--seed", str(seed), "--timesteps", str(args.timesteps), "--lam", str(lam),
                 "--net-arch", *map(str, net), "--counters" if counters else "--no-counters",
                 "--train-shapes", *map(str, train), "--eval-shapes", *map(str, evaluate), "--out", str(out)]
+        argv += ["--neighbor-bits"] if args.neighbor_bits else []
         runs.append((out, argv + (["--eval-every", str(EVAL_EVERY)] if evaluate else [])))
     return runs
 
@@ -65,11 +71,14 @@ def parse_args(argv):
     p.add_argument("--counters", choices=("on", "off", "both"), default="both")
     p.add_argument("--lam", type=float, help="final: the λ chosen for this condition")
     p.add_argument("--net-arch", nargs="+", type=int, help="final: the network chosen for this condition")
+    p.add_argument("--neighbor-bits", action="store_true", help="the neighbor-bits method (counters off only)")
     p.add_argument("--jobs", type=int, default=10, help="parallel runs (default: 10)")
     args = p.parse_args(argv)
     given = [args.lam is not None, args.net_arch is not None]
     if not all(given) if args.phase == "final" else any(given):
         p.error("--lam and --net-arch are needed for final, and only for final")
+    if args.neighbor_bits and args.counters != "off":
+        p.error("--neighbor-bits needs --counters off")
     if args.phase == "final" and args.counters == "both":
         p.error("final: --counters on or off (each condition has its own chosen setting)")
     return args
