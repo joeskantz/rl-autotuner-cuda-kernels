@@ -1,8 +1,6 @@
 # GPU Setup on Windows with WSL2 + NVIDIA GPU
 
-Follow these steps to configure the GPU/WSL environment. Note, steps may look slightly different depending on exact hardware. We used:
-
-Windows 11, Ubuntu 24.04 via WSL2, NVIDIA GeForce RTX 5070 Ti, CUDA toolkit 13.0, and Nsight Compute (`ncu`) version 2025.3
+Tested on Windows 11 with Ubuntu 24.04 (WSL2), an RTX 5070 Ti, CUDA toolkit 13.0 and Nsight Compute 2025.3 (exact versions: [reproduce.md](reproduce.md), "Tested environment"). Steps may differ slightly on other hardware.
 
 ## 1. Windows Setup
 1. Install/update NVIDIA Windows driver (Game Ready or Studio). Do not install a Linux NVIDIA driver inside WSL.
@@ -32,8 +30,7 @@ sudo dpkg -i cuda-keyring_1.1-1_all.deb
 sudo apt update && sudo apt install -y cuda-toolkit-13-0 # includes ncu
 # Install cuda-toolkit-X-Y, not "cuda" or "cuda-drivers", which pull in a Linux driver
 
-echo 'export PATH=/usr/local/cuda/bin:$PATH' >> ~/.bashrc
-echo 'export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH' >> ~/.bashrc
+echo 'export PATH=/usr/local/cuda/bin:$PATH' >> ~/.bashrc   # nvcc, ncu; the package registers its libraries itself
 source ~/.bashrc
 
 # Python environment manager

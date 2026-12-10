@@ -114,7 +114,7 @@ Expect about 35 hours in total: about 45-50 minutes per shape, and 1.25-2 hours 
 
 ## 7. Python environment (RL training and baselines)
 
-Needs [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`). From the repo root:
+Needs [uv](https://docs.astral.sh/uv/) (installed in [setup-wsl-windows.md](setup-wsl-windows.md), step 2). From the repo root:
 
 ```bash
 uv sync
@@ -163,38 +163,33 @@ uv run python -m scripts.baselines.portfolio --split test
 ## 10. Evaluation
 
 ```bash
-uv run python -m scripts.tuning.evaluate              # test split: all six methods
+uv run python -m scripts.tuning.evaluate              # test split: every method in results/test/
 uv run python -m scripts.tuning.evaluate validation   # each method's best validation setting
 ```
 
-Writes `results/evaluation/<split>/summary.md` (summary tables with bootstrap CIs, per-shape table, question 1 tests, question 2 comparisons and proposal tiers) and `curves.png`.
+Writes `results/evaluation/<split>/summary.md` (summary tables with bootstrap CIs, per-shape table, question 1 tests, question 2 comparisons and proposal tiers, and the extension sections once step 11's results exist) and `curves.png`.
 
 ## 11. Extensions (added after the main evaluation)
 
-Rules in [TUNING_SPEC.md](../TUNING_SPEC.md), "Extensions". Neighbor bits (counters off only):
+Rules in [TUNING_SPEC.md](../TUNING_SPEC.md), "Extensions". Both use counters off; the hybrid implies the neighbor bits. Each grid is 50 runs (~40 min), each final 30 runs (~30 min). The `final` settings below are the ones chosen on validation.
 
 ```bash
-uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --neighbor-bits   # 50 runs
-uv run python -m scripts.ppo.collect validation      # adds results/validation/ppo_nocounters-bits-*.json
-uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --neighbor-bits --lam <λ> --net-arch <units>
-```
+# Neighbor bits
+uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --neighbor-bits
+uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --neighbor-bits --lam 0.003 --net-arch 64 64
 
-Portfolio-jump hybrid (counters off, neighbor bits implied) and its non-learned control:
+# Portfolio-jump hybrid and its non-learned control
+uv run python -m scripts.baselines.portfolio_hill_climbing
+uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --hybrid
+uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --hybrid --lam 0 --net-arch 256 256
 
-```bash
-uv run python -m scripts.baselines.portfolio_hill_climbing                 # control, validation (seconds)
-uv run python -m scripts.ppo.launch grid --timesteps 500000 --counters off --hybrid          # 50 runs
-uv run python -m scripts.ppo.collect validation      # adds results/validation/ppo_nocounters-bits-hybrid-*.json
-uv run python -m scripts.ppo.launch final --timesteps 500000 --counters off --hybrid --lam <λ> --net-arch <units>
-```
+uv run python -m scripts.ppo.collect validation      # after each grid: adds its results/validation/ files + ranking
 
-Test, once both extensions' settings are chosen (`collect test` skips methods that already have a test file):
-
-```bash
+# Test, once both settings are chosen
 uv run python -m scripts.ppo.collect test            # results/test/ppo_neighbor_bits.json, ppo_hybrid.json
 uv run python -m scripts.baselines.portfolio_hill_climbing --split test
-uv run python -m scripts.tuning.evaluate             # adds the extension sections
-uv run python -m scripts.tuning.evaluate validation
 ```
 
-`results/` already holds the committed outputs of steps 8–10. The baseline scripts and `collect test` refuse to overwrite existing results files, so to reproduce into this checkout, delete them first (or pass `--out-dir` to the baseline scripts).
+Then rerun step 10.
+
+`results/` already holds the committed outputs of steps 8–11. The baseline scripts refuse to overwrite an existing results file, and `collect test` skips methods that already have one, so to reproduce into this checkout, delete them first (or pass `--out-dir` to the baseline scripts).
