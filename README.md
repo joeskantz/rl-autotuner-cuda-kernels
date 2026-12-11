@@ -84,6 +84,7 @@ uv run python -m scripts.baselines.portfolio_hill_climbing --split test
 # 6. Evaluation: results/evaluation/<split>/summary.md and curves.png
 uv run python -m scripts.tuning.evaluate
 uv run python -m scripts.tuning.evaluate validation
+uv run python -m scripts.tuning.sensitivity          # results/evaluation/validation/sensitivity.md
 ```
 
 PPO runs go to `build/ppo/<phase>/<setting>/s<seed>/`. `launch` runs 10 at a time (`--jobs` to change), and rerunning a stopped phase resumes it. The baselines are deterministic and reproduce the committed files exactly. PPO runs are seeded, but a different CPU or library build can change their numbers slightly. The protocol (shape split, seeds, how settings are chosen) is in [TUNING_SPEC.md](TUNING_SPEC.md).

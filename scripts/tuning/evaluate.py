@@ -150,12 +150,13 @@ def report(split, methods, shapes, masks):
                 "| Shapes | Mean score on − off | U | Effect size | p | p (Holm) |", "|---|---|---|---|---|---|"]
         out += mann_whitney_rows(on, off, masks)
         out += ["", "Proposal criterion: counters-on measurements to 90% ≤ 0.75 × counters-off.\n",
-                "| Shapes | Counters on | Counters off | Ratio | Met? |", "|---|---|---|---|---|"]
+                "| Shapes | Counters on | Counters off | Ratio | Met? | Difference |", "|---|---|---|---|---|---|"]
         for subset in SUBSETS:
             (pa, sa), (pb, sb) = (m.estimate(m.n90.astype(float), masks[subset], unit_median=True) for m in (on, off))
             lo, hi = ci(sa / sb)
             met = "yes" if hi <= 0.75 else "no" if lo > 0.75 else "unclear"
-            out.append(f"| {subset} | {pa:.2f} | {pb:.2f} | {pa / pb:.3f} [{lo:.3f}, {hi:.3f}] | {met} |")
+            out.append(f"| {subset} | {pa:.2f} | {pb:.2f} | {pa / pb:.3f} [{lo:.3f}, {hi:.3f}] | {met} | "
+                       f"{fmt(pa - pb, sa - sb, 2, '+')} |")
         out.append("")
 
     ppo = [m for n, m in methods.items() if n in MAIN_PPO]

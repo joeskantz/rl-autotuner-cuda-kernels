@@ -81,11 +81,11 @@ Mann–Whitney U (two-sided) on per-agent primary scores, counters on vs. off. E
 
 Proposal criterion: counters-on measurements to 90% ≤ 0.75 × counters-off.
 
-| Shapes | Counters on | Counters off | Ratio | Met? |
-|---|---|---|---|---|
-| all | 9.30 | 8.00 | 1.163 [0.957, 1.448] | no |
-| decode | 11.83 | 8.33 | 1.420 [1.063, 1.937] | no |
-| prefill | 9.57 | 6.90 | 1.386 [0.942, 2.034] | no |
+| Shapes | Counters on | Counters off | Ratio | Met? | Difference |
+|---|---|---|---|---|---|
+| all | 9.30 | 8.00 | 1.163 [0.957, 1.448] | no | +1.30 [-0.35, +3.58] |
+| decode | 11.83 | 8.33 | 1.420 [1.063, 1.937] | no | +3.50 [+0.53, +7.77] |
+| prefill | 9.57 | 6.90 | 1.386 [0.942, 2.034] | no | +2.67 [-0.40, +7.13] |
 
 ## Question 2: PPO vs. the baselines
 

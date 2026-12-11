@@ -165,6 +165,7 @@ uv run python -m scripts.baselines.portfolio --split test
 ```bash
 uv run python -m scripts.tuning.evaluate              # test split: every method in results/test/
 uv run python -m scripts.tuning.evaluate validation   # each method's best validation setting
+uv run python -m scripts.tuning.sensitivity           # every PPO setting, with intervals over seeds
 ```
 
 Writes `results/evaluation/<split>/summary.md` (summary tables with bootstrap CIs, per-shape table, question 1 tests, question 2 comparisons and proposal tiers, and the extension sections once step 11's results exist) and `curves.png`.
