@@ -51,7 +51,8 @@ class TestTrainPPO(unittest.TestCase):
         self.assertEqual(r["hyperparameters"]["net_arch"], [32, 16])  # separate pi and vf networks
         self.assertEqual(r["hyperparameters"]["gamma"], 0.99)
         self.assertEqual(r["options"]["train_shapes"], [DECODE, PREFILL_A])
-        self.assertEqual(len(r["provenance"]["git_commit"]), 40)
+        commit = r["provenance"]["git_commit"]
+        self.assertTrue(commit is None or len(commit) == 40)  # None outside a git checkout, e.g. from a zip
         self.assertEqual([p["timesteps"] for p in r["curve"]], [2048, 4096])
         (rec,) = r["runs"]  # one deterministic run per eval shape, in the shared format
         self.assertEqual((rec["shape"], rec["seed"]), (PREFILL_B, 0))
