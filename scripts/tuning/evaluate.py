@@ -244,7 +244,8 @@ def mann_whitney_rows(a_method, b_method, masks):
 
 
 def plot(methods, masks, path):
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharey=True)
+    # Drawn near its printed size (a two-column page's full text width), so the text stays legible.
+    fig, axes = plt.subplots(1, 3, figsize=(7, 2.6), sharey=True)
     x = np.arange(1, BUDGET + 1)
     for ax, subset in zip(axes, SUBSETS):
         for n, m in methods.items():
@@ -252,17 +253,20 @@ def plot(methods, masks, path):
             mean = [m.estimate(m.at(k), masks[subset])[0] for k in x]
             band = np.array([ci(m.estimate(m.at(k), masks[subset])[1]) for k in x])
             style = "-" if n.startswith("ppo") else "--"
-            ax.plot(x, mean, style, color=color, lw=2, label=label)
+            ax.plot(x, mean, style, color=color, lw=1.2, label=label)
             ax.fill_between(x, band[:, 0], band[:, 1], color=color, alpha=0.15, lw=0)
-        ax.set_title(f"{subset} shapes", loc="left", fontsize=11)
-        ax.set_xlabel("measurements")
+        ax.set_title(f"{subset} shapes", loc="left", fontsize=9)
+        ax.set_xlabel("measurements", fontsize=8)
         ax.set_xlim(1, BUDGET)
-        ax.grid(alpha=0.25, lw=0.6)
+        ax.tick_params(labelsize=7)
+        ax.grid(alpha=0.25, lw=0.5)
         ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("best found / exhaustive best")
-    axes[0].legend(frameon=False, loc="lower right")
-    fig.tight_layout()
-    fig.savefig(path, dpi=150)
+    axes[0].set_ylabel("best found / exhaustive best", fontsize=8)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=5, frameon=False, fontsize=7,
+               columnspacing=1.2, handlelength=2.2)
+    fig.tight_layout(rect=(0, 0.13, 1, 1))
+    fig.savefig(path, dpi=300)
 
 
 def main():
