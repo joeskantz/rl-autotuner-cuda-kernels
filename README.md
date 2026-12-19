@@ -2,8 +2,6 @@
 
 **📄 [Read the final report (PDF)](report.pdf)**
 
-<a href="report.pdf"><img src="docs/report-preview.png" alt="Page 3 of the final report: hyperparameters (Table 1), the MDP and agent, and the baselines" width="600"></a>
-
 A PPO agent that autotunes a hand-written CUDA GEMM kernel on unseen matrix shapes. It answers two questions:
 1. Do Nsight Compute profiler counters in the agent's state help it tune faster, i.e. reach 90% of the best throughput in fewer measurements?
 2. How does the PPO agent compare with random search, hill climbing, Bayesian optimization, and a portfolio of configurations that won on the training shapes?
