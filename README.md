@@ -1,5 +1,9 @@
 # rl-autotuner-cuda-kernels
 
+**📄 [Read the final report (PDF)](report.pdf)**
+
+<a href="report.pdf"><img src="docs/report-preview.png" alt="Page 3 of the final report: hyperparameters (Table 1), the MDP and agent, and the baselines" width="600"></a>
+
 A PPO agent that autotunes a hand-written CUDA GEMM kernel on unseen matrix shapes. It answers two questions:
 1. Do Nsight Compute profiler counters in the agent's state help it tune faster, i.e. reach 90% of the best throughput in fewer measurements?
 2. How does the PPO agent compare with random search, hill climbing, Bayesian optimization, and a portfolio of configurations that won on the training shapes?
@@ -7,6 +11,18 @@ A PPO agent that autotunes a hand-written CUDA GEMM kernel on unseen matrix shap
 **Two ways to reproduce:**
 - **This README** reruns the RL side: PPO training, the baselines, and the evaluation. It uses the measurement tables already committed in `data/` and needs **no GPU**.
 - **[docs/reproduce.md](docs/reproduce.md)** runs everything from scratch: it builds the kernels and measures the tables (~35 hours on an NVIDIA RTX 5070Ti), then does the RL side (its steps 7–11 match this README).
+
+## Results
+
+![Best throughput found vs. number of measurements on the 10 held-out test shapes, for every PPO variant and baseline](results/evaluation/test/curves.png)
+
+*Best throughput found, as a fraction of the exhaustive best, against the number of measurements on the 10 held-out test shapes.*
+
+- **Counters did not help.** Agents with profiler counters scored no better than agents without them (p = 0.17) and needed slightly more measurements to reach 90% of the best (9.3 vs. 8.0).
+- **PPO vs. baselines.** PPO beat random search and hill climbing, and beat Bayesian optimization after 10 and 25 measurements but not after 50. The non-learned portfolio beat PPO on every metric.
+- **Extensions.** Neighbor bits had no effect. A hybrid action that jumps to the next portfolio configuration raised PPO's score from 0.902 to 0.941, just short of portfolio + hill climbing (0.947).
+
+Full numbers: [results/evaluation/test/summary.md](results/evaluation/test/summary.md).
 
 ## Setup
 
